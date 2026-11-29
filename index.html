@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-11-29 17:18';
+const BUILD = '2026-11-29 17:23';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -287,7 +287,7 @@ function highlight(sentence, w) {
   return f ? [f.before, h('mark', null, f.match), f.after] : [sentence];
 }
 
-// ===== online lookup (dictionaryapi.dev + Datamuse; both optional) =====
+// ===== online lookup (dictionaryapi.dev + Wiktionary + Datamuse; all optional) =====
 async function getJSON(url, ms = 7000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
   try { const r = await fetch(url, { signal: c.signal }); return r.ok ? await r.json() : null; } catch (e) { return null; } finally { clearTimeout(t); }
@@ -305,12 +305,20 @@ function usableExample(sentence, word) {
   if (/^\d|\[\d|http/i.test(t)) return '';
   return findInSentence(t, word, []) ? t : '';
 }
-// Lower score = better default: short, modern, has an example.
-function scoreMeaning(m) {
-  let n = Math.min(m.def.length, 200) / 40;
-  if (/\b(obsolete|archaic|dated|rare|nonstandard)\b/i.test(m.def)) n += 6;
-  if (m.def.includes(';') || m.def.includes('—')) n += 1.5;
-  if (m.ex) n -= 2;
+// Lower score = better default. Source order is kept; only clearly poor entries are pushed down.
+function scoreMeaning(m, i, modalPos, word) {
+  let n = i * 0.5 + (m.src === 'wik' ? 0.3 : 0);
+  const d = m.def, nd = norm(d);
+  const stem = norm(word).slice(0, 5);
+  if (stem && d.length < 45 && nd.split(' ').some(x => x.startsWith(stem))) n += 8;  // circular: "scrutiny — to scrutinize"
+  if (d.length < 25) n += 5;
+  if (/addition of quotations|mw-parser|^\W*$/i.test(d)) n += 12;
+  if (/\b(obsolete|archaic|dated|historical)\b/i.test(d)) n += 6;
+  if (/—|, as (the|a|an) /.test(d)) n += 3;                                          // 19th-century phrasing
+  if (d.length > 150) n += 2;
+  if (modalPos && m.pos && m.pos !== modalPos) n += 4;
+  if (m.both) n -= 1.5;   // both sources list this sense
+  if (m.ex) n -= 1.5;
   return n;
 }
 
@@ -327,14 +335,17 @@ async function lookupWord(word) {
     single ? getJSON('https://api.datamuse.com/words?max=8&rel_bgb=' + enc) : null
   ]);
   const out = { ipa: '', meanings: [], examples: [], syns: [], forms: [], colls: [], found: false, net: !!(dict || wik || fam || adj || fol || pre) };
-  const seenDef = new Set(), seenEx = new Set();
-  const addMeaning = (pos, def, ex) => {
-    def = plain(def).replace(/^[\s;,—-]+/, '');
+  const byDef = new Map(), posCount = {}, seenEx = new Set();
+  const addMeaning = (src, pos, def, ex) => {
+    def = plain(def).replace(/^[\s;,—-]+/, '').replace(/[\s:;,]+$/, '');
     if (!def || def.length > 220) return;
-    const k = norm(def).slice(0, 40);
-    if (seenDef.has(k)) return;
-    seenDef.add(k);
-    if (out.meanings.length < 10) out.meanings.push({ pos: (pos || '').toLowerCase(), def, ex: ex || '' });
+    pos = (pos || '').toLowerCase();
+    if (pos) posCount[pos] = (posCount[pos] || 0) + 1;     // counted before dedupe: agreement across sources matters
+    const k = norm(def).slice(0, 40), prev = byDef.get(k);
+    if (prev) { if (prev.src !== src) prev.both = true; if (!prev.ex && ex) prev.ex = ex; return; }
+    const m = { src, pos, def, ex: ex || '' };
+    byDef.set(k, m);
+    if (out.meanings.length < 12) out.meanings.push(m);
   };
   const addEx = t => { const e = usableExample(t, w); const k = norm(e); if (e && !seenEx.has(k)) { seenEx.add(k); out.examples.push(e); } };
 
@@ -348,7 +359,7 @@ async function lookupWord(word) {
         for (const d of m.definitions || []) {
           (d.synonyms || []).forEach(x => syn.add(x));
           const ex = usableExample(d.example || '', w);
-          addMeaning(m.partOfSpeech, d.definition, ex);
+          addMeaning('dict', m.partOfSpeech, d.definition, ex);
           if (d.example) addEx(d.example);
         }
       }
@@ -359,11 +370,13 @@ async function lookupWord(word) {
     out.found = true;
     for (const sec of wik.en) for (const d of sec.definitions || []) {
       const exs = (d.examples || []).map(x => usableExample(x, w)).filter(Boolean);
-      addMeaning(sec.partOfSpeech, d.definition, exs[0] || '');
+      addMeaning('wik', sec.partOfSpeech, d.definition, exs[0] || '');
       (d.examples || []).forEach(addEx);
     }
   }
-  out.meanings.sort((a, b) => scoreMeaning(a) - scoreMeaning(b));
+  const modalPos = Object.keys(posCount).sort((a, b) => posCount[b] - posCount[a])[0] || '';
+  out.meanings.forEach((m, i) => { m._s = scoreMeaning(m, i, modalPos, w); });
+  out.meanings.sort((a, b) => a._s - b._s);
   out.examples = out.examples.sort((a, b) => a.length - b.length).slice(0, 6);
   if (Array.isArray(fam)) out.forms = fam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= w.length + 7).slice(0, 10);
   const colls = [];
