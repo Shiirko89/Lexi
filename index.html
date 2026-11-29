@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-11-29 18:11';
+const BUILD = '2026-11-29 18:42';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -206,14 +206,23 @@ let S = (() => {
   } catch (e) { /* first run or storage blocked */ }
   return defaults();
 })();
-S.words.forEach(w => { if (!Array.isArray(w.sk)) w.sk = []; });   // words saved before translations existed
+S.words.forEach(w => {
+  if (!Array.isArray(w.sk)) w.sk = [];          // saved before translations existed
+  if (!w.updated) w.updated = w.last || w.added || Date.now();   // saved before sync existed
+});
+// Deleted words stay in the list as tombstones so a delete also reaches the other devices.
+const WORDS = () => S.words.filter(w => !w.deleted);
+function touch(w) { w.updated = Date.now(); return w; }
 
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage blocked */ } }
+function save(skipSync) {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage blocked */ }
+  if (!skipSync && typeof syncSoon === 'function') syncSoon();
+}
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
 
 function newWord(o) {
   return Object.assign({
-    id: uid(), word: '', pos: '', ipa: '', def: '', sk: [], examples: [], forms: [], colls: [], syns: [], pattern: '', note: '',
+    id: uid(), word: '', pos: '', ipa: '', def: '', sk: [], updated: Date.now(), deleted: 0, examples: [], forms: [], colls: [], syns: [], pattern: '', note: '',
     added: Date.now(), stage: 0, due: 0, reps: 0, lapses: 0, last: 0, lastType: ''
   }, o);
 }
@@ -235,6 +244,7 @@ function applyGrade(item) {
   const days = res === 'hard' ? Math.max(1, Math.ceil(STAGE_DAYS[w.stage] * 0.6)) : STAGE_DAYS[w.stage];
   w.due = startOfToday() + Math.max(1, days) * DAY;
   if (wasNew) logToday().newSeen++;
+  touch(w);
   return res;
 }
 
@@ -610,14 +620,14 @@ function formsFor(w) {
   return null;
 }
 function others(w, n) {
-  const o = S.words.filter(x => x.id !== w.id);
+  const o = WORDS().filter(x => x.id !== w.id);
   const same = o.filter(x => x.pos && x.pos === w.pos);
   return shuffle([...shuffle(same), ...shuffle(o.filter(x => !same.includes(x)))]).slice(0, n);
 }
 function mcqSet(correct, wrongs) { const opts = shuffle([correct, ...wrongs]); return { opts, correct: opts.indexOf(correct) }; }
 
 function pickType(item) {
-  const w = item.w, st = w.stage, deckOk = S.words.length >= 3;
+  const w = item.w, st = w.stage, deckOk = WORDS().length >= 3;
   const can = {
     meaning: deckOk, def2word: deckOk, clozeMc: deckOk && !!clozeFor(w, true), clozeTyped: !!clozeFor(w), forms: !!formsFor(w),
     colloc: !!collocFor(w), dictation: TTS, speak: !!SR && TTS, write: true, typed: true, fromSk: !!(w.sk && w.sk.length)
@@ -640,7 +650,7 @@ function pickType(item) {
 function makeExercise(item, submit) {
   const w = item.w, type = pickType(item);
   w.lastType = type;
-  const preHint = S.words.length < 3 && item.kind === 'new' ? lettersHint(w.word, 1) : '';
+  const preHint = WORDS().length < 3 && item.kind === 'new' ? lettersHint(w.word, 1) : '';
   switch (type) {
     case 'meaning': {
       const m = mcqSet(clip(w.def, 120), others(w, 3).map(x => clip(x.def, 120)));
@@ -729,13 +739,13 @@ function buildQueue(mode) {
   const now = Date.now(), cap = S.settings.sessionSize;
   let items = [];
   if (mode === 'practice') {
-    let pool = S.words.filter(w => w.reps > 0).sort((a, b) => (a.stage - b.stage) || (b.lapses - a.lapses));
-    if (!pool.length) pool = shuffle(S.words);                       // nothing studied yet: test the new words
+    let pool = WORDS().filter(w => w.reps > 0).sort((a, b) => (a.stage - b.stage) || (b.lapses - a.lapses));
+    if (!pool.length) pool = shuffle(WORDS());                       // nothing studied yet: test the new words
     items = pool.slice(0, 10).map(w => ({ w, kind: 'practice', need: 1, intro: w.reps === 0 }));
   } else {
-    const due = S.words.filter(isDue).sort((a, b) => a.due - b.due).slice(0, cap);
+    const due = WORDS().filter(isDue).sort((a, b) => a.due - b.due).slice(0, cap);
     const left = Math.max(0, S.settings.newPerDay - logToday().newSeen);
-    const fresh = S.words.filter(isNew).sort((a, b) => a.added - b.added).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
+    const fresh = WORDS().filter(isNew).sort((a, b) => a.added - b.added).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
     items = [...due.map(w => ({ w, kind: 'review', need: 1 })), ...fresh.map(w => ({ w, kind: 'new', need: 2 }))];
     // mix new words in after the first few reviews
     const rv = items.filter(i => i.kind === 'review'), nw = items.filter(i => i.kind === 'new');
@@ -793,7 +803,7 @@ function startSession(mode) {
     F.progress(1);
     const acc = T.answered ? Math.round(100 * T.correct / T.answered) : 0;
     const tough = T.results.filter(i => i.missed).map(i => i.w);
-    const nextDue = S.words.filter(w => w.reps > 0 && w.due <= startOfToday() + DAY + DAY - 1 && w.due > Date.now()).length;
+    const nextDue = WORDS().filter(w => w.reps > 0 && w.due <= startOfToday() + DAY + DAY - 1 && w.due > Date.now()).length;
     put(F.body, 
       h('h1', null, 'Session complete'),
       h('div', { class: 'stats' }, [[T.results.length, 'words'], [T.answered, 'answers'], [acc + '%', 'accuracy'], [streak(), 'day streak']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
@@ -928,9 +938,9 @@ function openWordSheet(existing) {
     d.word = wordIn.value.trim(); d.def = defIn.value.trim(); clearErr();
     if (!d.word) { fail('Enter the word first.', wordIn); return; }
     if (!d.def) { fail('Add a short definition — tap a dictionary meaning or write your own.', defIn); return; }
-    const dup = S.words.find(x => x.id !== d.id && norm(x.word) === norm(d.word));
+    const dup = WORDS().find(x => x.id !== d.id && norm(x.word) === norm(d.word));
     if (dup) { fail('“' + dup.word + '” is already in your list.', wordIn); return; }
-    if (existing) Object.assign(existing, d); else S.words.push(newWord(d));
+    if (existing) touch(Object.assign(existing, d)); else S.words.push(newWord(d));
     save(); sheetRef.close(); toast(existing ? 'Saved' : 'Word added'); render();
   } }, existing ? 'Save changes' : 'Add word');
 
@@ -943,8 +953,8 @@ function openWordSheet(existing) {
     h('label', { class: 'lbl' }, 'My note'), noteIn,
     existing && existing.reps > 0 ? h('p', { class: 'small muted' }, 'Level ' + existing.stage + ' of 7 · ' + existing.reps + ' reviews · ' + existing.lapses + ' lapses · next review ' + new Date(existing.due).toLocaleDateString()) : null,
     h('div', { class: 'savebar' },
-      existing && h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete “' + existing.word + '”?')) { S.words = S.words.filter(x => x !== existing); save(); sheetRef.close(); render(); } } }, 'Delete'),
-      existing && existing.reps > 0 && h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Reset progress for “' + existing.word + '”?', 'Reset')) { Object.assign(existing, { stage: 0, reps: 0, lapses: 0, due: 0 }); save(); sheetRef.close(); render(); } } }, 'Reset progress'),
+      existing && h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete “' + existing.word + '”?')) { existing.deleted = Date.now(); touch(existing); save(); sheetRef.close(); render(); } } }, 'Delete'),
+      existing && existing.reps > 0 && h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Reset progress for “' + existing.word + '”?', 'Reset')) { touch(Object.assign(existing, { stage: 0, reps: 0, lapses: 0, due: 0 })); save(); sheetRef.close(); render(); } } }, 'Reset progress'),
       saveBtn));
   Object.assign(sheetRef, openSheet(existing ? 'Edit word' : 'Add a word', form));
   if (!existing) setTimeout(() => wordIn.focus(), 80);
@@ -962,11 +972,11 @@ const ICON = {
 
 function viewToday() {
   const now = Date.now(), lg = S.log[ymd()] || { reviews: 0, correct: 0, newSeen: 0 };
-  const due = S.words.filter(isDue).length, fresh = S.words.filter(isNew).length;
+  const live = WORDS(), due = live.filter(isDue).length, fresh = live.filter(isNew).length;
   const newToday = Math.min(fresh, Math.max(0, S.settings.newPerDay - lg.newSeen));
   const todo = Math.min(due, S.settings.sessionSize) + newToday;
   const hero = h('div', { class: 'card hero' });
-  if (!S.words.length) {
+  if (!live.length) {
     put(hero, h('div', { style: 'font-size:20px;font-weight:700' }, 'Start with the words you don’t know'),
       h('p', null, 'Add words as you meet them. I’ll look up the meaning, examples and word family, then teach each one with different exercises, not just flashcards.'),
       h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => openWordSheet() }, 'Add your first word'), h('button', { class: 'btn ghost', type: 'button', onclick: loadSamples }, 'Try 6 sample words')));
@@ -980,15 +990,15 @@ function viewToday() {
   }
   const acc = lg.reviews ? Math.round(100 * lg.correct / lg.reviews) + '%' : '–';
   const g = [['New', w => isNew(w), '#9aa0b4'], ['Learning', w => !isNew(w) && w.stage <= 2, '#f0a43a'], ['Familiar', w => w.stage >= 3 && w.stage <= 4, '#6366f1'], ['Mastered', w => isMastered(w), '#2fae6f']]
-    .map(([n, f, c]) => ({ n, c, k: S.words.filter(w => (n === 'New' ? isNew(w) : !isNew(w) && f(w))).length }));
-  const tomorrow = S.words.filter(w => w.reps > 0 && w.due > now && w.due < startOfToday() + 2 * DAY).length;
+    .map(([n, f, c]) => ({ n, c, k: live.filter(w => (n === 'New' ? isNew(w) : !isNew(w) && f(w))).length }));
+  const tomorrow = live.filter(w => w.reps > 0 && w.due > now && w.due < startOfToday() + 2 * DAY).length;
   return h('div', null, h('h1', null, 'Today'), h('p', { class: 'sub' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
     hero,
-    S.words.length && todo > 0 ? h('div', { class: 'row', style: 'margin-bottom:12px' },
+    live.length && todo > 0 ? h('div', { class: 'row', style: 'margin-bottom:12px' },
       h('button', { class: 'btn wide', type: 'button', onclick: () => startSession('practice') }, 'Test me now (extra practice)')) : null,
-    h('div', { class: 'stats' }, [[streak(), 'day streak'], [lg.reviews, 'answers today'], [acc, 'accuracy'], [S.words.length, 'words']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
-    S.words.length ? h('div', { class: 'card' }, h('b', null, 'Your learning ladder'),
-      h('div', { class: 'ladder' }, g.map(x => h('i', { style: 'width:' + (100 * x.k / S.words.length) + '%;background:' + x.c }))),
+    h('div', { class: 'stats' }, [[streak(), 'day streak'], [lg.reviews, 'answers today'], [acc, 'accuracy'], [live.length, 'words']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
+    live.length ? h('div', { class: 'card' }, h('b', null, 'Your learning ladder'),
+      h('div', { class: 'ladder' }, g.map(x => h('i', { style: 'width:' + (100 * x.k / live.length) + '%;background:' + x.c }))),
       h('div', { class: 'legend' }, g.map(x => h('span', { style: '--c:' + x.c }, x.n + ' ' + x.k))),
       tomorrow ? h('p', { class: 'small muted', style: 'margin-bottom:0' }, tomorrow + ' review' + (tomorrow > 1 ? 's' : '') + ' scheduled for tomorrow.') : null) : null);
 }
@@ -997,15 +1007,15 @@ function viewWords() {
   const q = norm(UI.q), now = Date.now();
   const filters = [['all', 'All'], ['due', 'Due'], ['new', 'New'], ['learning', 'Learning'], ['mastered', 'Mastered']];
   const match = w => UI.filter === 'all' || (UI.filter === 'due' && isDue(w)) || (UI.filter === 'new' && isNew(w)) || (UI.filter === 'learning' && !isNew(w) && !isMastered(w)) || (UI.filter === 'mastered' && isMastered(w));
-  const list = S.words.filter(w => match(w) && (!q || norm(w.word + ' ' + w.def).includes(q))).sort((a, b) => b.added - a.added);
-  const search = h('input', { class: 'inp', type: 'search', placeholder: 'Search ' + S.words.length + ' words', value: UI.q, oninput: e => { UI.q = e.target.value; const pos = e.target.selectionStart; render(); const el = $('#wsearch'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, id: 'wsearch' });
+  const list = WORDS().filter(w => match(w) && (!q || norm(w.word + ' ' + w.def).includes(q))).sort((a, b) => b.added - a.added);
+  const search = h('input', { class: 'inp', type: 'search', placeholder: 'Search ' + WORDS().length + ' words', value: UI.q, oninput: e => { UI.q = e.target.value; const pos = e.target.selectionStart; render(); const el = $('#wsearch'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, id: 'wsearch' });
   return h('div', null, h('h1', null, 'Words'), h('p', { class: 'sub' }, 'Everything you’re learning'),
     search, h('div', { class: 'chips', style: 'margin:10px 0' }, filters.map(([k, l]) => h('span', { class: 'chip' + (UI.filter === k ? ' on' : ''), onclick: () => { UI.filter = k; render(); } }, l))),
     list.length ? h('div', { class: 'card', style: 'padding:4px 12px' }, list.map(w => h('div', { class: 'wrow', onclick: () => openWordSheet(w) },
       h('div', { class: 'grow' }, h('div', null, h('span', { class: 'w' }, w.word), w.pos && h('span', { class: 'pos' }, w.pos)), h('div', { class: 'd' }, w.def)),
       isDue(w) ? h('span', { class: 'tag due' }, 'due') : isNew(w) ? h('span', { class: 'tag' }, 'new') : null,
       h('div', { class: 'dots', title: 'Level ' + w.stage }, [1, 2, 3, 4, 5, 6, 7].map(i => h('i', { class: i <= w.stage ? 'f' : '' })))))) :
-      h('div', { class: 'empty' }, S.words.length ? 'No words match.' : 'No words yet. Tap + to add the first one.'));
+      h('div', { class: 'empty' }, WORDS().length ? 'No words match.' : 'No words yet. Tap + to add the first one.'));
 }
 
 function viewMore() {
@@ -1022,8 +1032,10 @@ function viewMore() {
       h('div', { class: 'sw' }, h('span', null, 'Play word after each answer'), auto),
       TTS && h('div', { class: 'sw' }, h('span', null, 'Voice'), voiceSel),
       TTS && h('div', { class: 'sw' }, h('span', null, 'Speech speed'), rate)),
+    h('h2', null, 'Sync across devices'),
+    syncCard(),
     h('h2', null, 'Backup'),
-    h('div', { class: 'card' }, h('p', { class: 'small muted', style: 'margin-top:0' }, 'Your words live on this device. Export a backup from time to time, especially before changing phones.'),
+    h('div', { class: 'card' }, h('p', { class: 'small muted', style: 'margin-top:0' }, 'A file copy you keep yourself, useful before changing phones or if you ever turn sync off.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn', type: 'button', onclick: exportData }, 'Export backup'),
         h('button', { class: 'btn', type: 'button', onclick: () => { const t = JSON.stringify(S); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Backup copied'), () => { exportTxt.value = t; toast('Copy it from the box below'); }); } }, 'Copy backup')),
@@ -1044,12 +1056,12 @@ function exportData() {
 function importData(text) {
   try {
     const j = JSON.parse(text); if (!j || !Array.isArray(j.words)) throw 0;
-    const d = defaults(); S = Object.assign(d, j, { settings: Object.assign(d.settings, j.settings) }); save(); toast('Imported ' + S.words.length + ' words'); render();
+    const d = defaults(); S = Object.assign(d, j, { settings: Object.assign(d.settings, j.settings) }); save(); toast('Imported ' + WORDS().length + ' words'); render();
   } catch (e) { toast('That doesn’t look like a Lexi backup'); }
 }
 
 function loadSamples() {
-  SAMPLES.forEach(s => { if (!S.words.some(w => norm(w.word) === norm(s.word))) S.words.push(newWord(s)); });
+  SAMPLES.forEach(s => { if (!WORDS().some(w => norm(w.word) === norm(s.word))) S.words.push(newWord(s)); });
   save(); toast('Sample words added'); render();
 }
 
@@ -1196,6 +1208,163 @@ const SAMPLES = [
   { word: 'deplete', pos: 'verb', ipa: '/dɪˈpliːt/', def: 'to reduce something so that there is not enough left', examples: ['Heavy use will deplete the battery quickly.', 'The long drought depleted the water supply.'], forms: ['depletion', 'depleted'], colls: ['deplete resources', 'depleted supplies'], syns: ['use up', 'drain'], pattern: '' }
 ];
 
+// ===== sync through a private GitHub gist =====
+// The gist holds one JSON file. Every device merges before it writes, so no device
+// overwrites another: each word carries an `updated` stamp and the newer one wins.
+const SKEY = 'lexi.sync';
+const GIST_FILE = 'lexi.json';
+const GIST_DESC = 'Lexi vocabulary sync';
+const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=Lexi%20sync';
+
+let SY = (() => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } })();
+const syncState = { busy: false, err: '' };
+let syncTimer = 0;
+
+function saveSync() { try { localStorage.setItem(SKEY, JSON.stringify(SY)); } catch (e) { /* ignore */ } }
+function syncOn() { return !!SY.token; }
+function syncSoon() {
+  if (!syncOn()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(true), 2500);
+}
+
+async function gh(path, opts) {
+  opts = opts || {};
+  const r = await fetch('https://api.github.com' + path, Object.assign({}, opts, {
+    headers: Object.assign({
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + SY.token,
+      'X-GitHub-Api-Version': '2022-11-28'
+    }, opts.headers || {})
+  }));
+  if (r.status === 401) throw new Error('GitHub rejected the token');
+  if (r.status === 403) throw new Error('Token lacks gist access, or rate limited');
+  if (r.status === 404) throw new Error('Sync file not found');
+  if (!r.ok) throw new Error('GitHub error ' + r.status);
+  return r.json();
+}
+
+function snapshot() {
+  const st = Object.assign({}, S.settings);
+  delete st.voice;                                   // the voice list differs per device
+  return { v: 1, words: S.words, log: S.log, grammar: S.grammar, settings: st, settingsAt: S.settingsAt || 0 };
+}
+
+function mergeState(local, remote) {
+  const words = new Map();
+  const put = w => {
+    if (!w || !w.id) return;
+    const prev = words.get(w.id);
+    if (!prev || (w.updated || 0) > (prev.updated || 0)) words.set(w.id, w);
+  };
+  (remote.words || []).forEach(put);
+  (local.words || []).forEach(put);                  // local instance wins a tie, keeping object references alive
+  const log = {};
+  [remote.log || {}, local.log || {}].forEach(src => Object.keys(src).forEach(d => {
+    const cur = log[d] || { reviews: 0, correct: 0, newSeen: 0 }, v = src[d] || {};
+    log[d] = { reviews: Math.max(cur.reviews, v.reviews || 0), correct: Math.max(cur.correct, v.correct || 0), newSeen: Math.max(cur.newSeen, v.newSeen || 0) };
+  }));
+  const grammar = {};
+  [remote.grammar || {}, local.grammar || {}].forEach(src => Object.keys(src).forEach(k => {
+    const cur = grammar[k] || { best: 0, attempts: 0, last: 0 }, v = src[k] || {};
+    grammar[k] = { best: Math.max(cur.best, v.best || 0), attempts: Math.max(cur.attempts, v.attempts || 0), last: Math.max(cur.last || 0, v.last || 0) };
+  }));
+  const newer = (local.settingsAt || 0) >= (remote.settingsAt || 0) ? local : remote;
+  return { v: 1, words: [...words.values()], log, grammar, settings: newer.settings || {}, settingsAt: Math.max(local.settingsAt || 0, remote.settingsAt || 0) };
+}
+
+function applyMerged(m) {
+  S.words = m.words;
+  S.log = m.log;
+  S.grammar = m.grammar;
+  S.settingsAt = m.settingsAt || 0;
+  const voice = S.settings.voice;
+  S.settings = Object.assign(S.settings, m.settings, { voice });
+  save(true);
+}
+
+async function findGist() {
+  const list = await gh('/gists?per_page=100');
+  const hit = (list || []).find(g => g.files && g.files[GIST_FILE]);
+  return hit ? hit.id : '';
+}
+async function readGist(id) {
+  const g = await gh('/gists/' + id);
+  const f = g.files && g.files[GIST_FILE];
+  if (!f) return null;
+  const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
+  try { return JSON.parse(text); } catch (e) { return null; }
+}
+function gistBody(state) { return JSON.stringify({ content: JSON.stringify(state) }); }
+async function writeGist(id, state) {
+  const files = {};
+  files[GIST_FILE] = { content: JSON.stringify(state) };
+  if (id) return gh('/gists/' + id, { method: 'PATCH', body: JSON.stringify({ files }) });
+  return gh('/gists', { method: 'POST', body: JSON.stringify({ description: GIST_DESC, public: false, files }) });
+}
+
+async function syncNow(quiet) {
+  if (!syncOn() || syncState.busy) return;
+  if (document.querySelector('.full')) { syncSoon(); return; }   // never swap data under a running session
+  syncState.busy = true; syncState.err = '';
+  if (!quiet && UI.tab === 'more') render();
+  try {
+    if (!SY.gistId) { SY.gistId = await findGist(); saveSync(); }
+    const remote = SY.gistId ? await readGist(SY.gistId) : null;
+    const merged = remote ? mergeState(snapshot(), remote) : snapshot();
+    applyMerged(merged);
+    const mergedText = JSON.stringify(merged);
+    if (!remote || JSON.stringify(remote) !== mergedText) {
+      const g = await writeGist(SY.gistId, merged);
+      if (g && g.id && !SY.gistId) SY.gistId = g.id;
+    }
+    SY.at = Date.now();
+    saveSync();
+    if (!quiet) toast('Synced');
+  } catch (e) {
+    syncState.err = (e && e.message) || 'Sync failed';
+    if (!quiet) toast(syncState.err);
+  } finally {
+    syncState.busy = false;
+    if (!document.querySelector('.full') && !document.querySelector('.sheet')) render();
+  }
+}
+
+async function connectSync(token) {
+  token = (token || '').trim();
+  if (!token) { toast('Paste the token first'); return; }
+  SY = { token: token, gistId: '', at: 0 };
+  saveSync();
+  await syncNow(false);
+  if (syncState.err) { SY = {}; saveSync(); render(); }
+}
+function disconnectSync() { SY = {}; saveSync(); toast('Sync turned off on this device'); render(); }
+
+function syncCard() {
+  if (!syncOn()) {
+    const inp = h('input', { class: 'inp', type: 'password', placeholder: 'ghp_…', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    return h('div', { class: 'card' },
+      h('p', { class: 'small muted', style: 'margin-top:0' }, 'Your words are kept on this device only. Connect a GitHub token and every device that uses the same token shares one list.'),
+      h('ol', { class: 'small', style: 'padding-left:18px' },
+        h('li', null, 'Open ', h('a', { href: TOKEN_URL, target: '_blank', rel: 'noopener', style: 'color:var(--accent)' }, 'this GitHub page'), ' — the gist scope is already ticked.'),
+        h('li', null, 'Set Expiration to “No expiration”, then press Generate token.'),
+        h('li', null, 'Copy it and paste it here. Use the same token on your other devices.')),
+      inp,
+      h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn primary', type: 'button', onclick: () => connectSync(inp.value) }, 'Connect')),
+      syncState.err ? h('div', { class: 'fb bad', style: 'margin-top:10px' }, syncState.err) : null,
+      h('p', { class: 'small muted' }, 'The data lives in a secret gist on your own account. Anyone holding the token or the gist link can read it, so keep it to your own devices.'));
+  }
+  const when = SY.at ? new Date(SY.at).toLocaleString() : 'not yet';
+  return h('div', { class: 'card' },
+    h('div', { class: 'sw' }, h('span', null, 'Status'), h('b', null, syncState.busy ? 'syncing…' : syncState.err ? 'problem' : 'connected')),
+    h('div', { class: 'sw' }, h('span', null, 'Last sync'), h('span', { class: 'muted small' }, when)),
+    syncState.err ? h('div', { class: 'fb bad', style: 'margin:10px 0' }, syncState.err) : null,
+    h('div', { class: 'row', style: 'margin-top:10px' },
+      h('button', { class: 'btn primary', type: 'button', onclick: () => syncNow(false) }, 'Sync now'),
+      h('button', { class: 'btn danger', type: 'button', onclick: disconnectSync }, 'Disconnect')),
+    h('p', { class: 'small muted' }, 'Words, review schedule and grammar scores are merged across devices; the newest change to a word wins.'));
+}
+
 // ===== updates =====
 // iOS keeps an installed web app's cached copy for a long time, so the page checks
 // a tiny uncached file on every launch and heals itself if it is behind.
@@ -1235,7 +1404,12 @@ async function checkVersion() {
 render();
 if (location.search) history.replaceState(null, '', location.pathname + location.hash);   // drop cache-busting params
 checkVersion();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+if (typeof syncOn === 'function' && syncOn()) syncNow(true);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  checkVersion();
+  if (typeof syncOn === 'function' && syncOn()) syncNow(true);
+});
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   const hadController = !!navigator.serviceWorker.controller;
