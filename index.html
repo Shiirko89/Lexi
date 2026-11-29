@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-11-29 17:33';
+const BUILD = '2026-11-29 17:49';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -1113,29 +1113,56 @@ const SAMPLES = [
 ];
 
 // ===== updates =====
-async function forceUpdate() {
-  toast('Checking for an update…');
+// iOS keeps an installed web app's cached copy for a long time, so the page checks
+// a tiny uncached file on every launch and heals itself if it is behind.
+async function forceUpdate(quiet) {
+  if (!quiet) toast('Checking for an update…');
   try {
     const regs = await navigator.serviceWorker.getRegistrations();
     await Promise.all(regs.map(r => r.update()));
     const keys = await caches.keys();
     await Promise.all(keys.map(k => caches.delete(k)));
   } catch (e) { /* ignore */ }
-  setTimeout(() => location.reload(), 400);
+  const u = new URL(location.href);
+  u.searchParams.set('u', Date.now().toString(36));   // a URL no cache holds
+  setTimeout(() => location.replace(u.toString()), 300);
+}
+
+function updateBanner(build) {
+  if (document.getElementById('updbar')) return;
+  document.body.append(h('div', { class: 'toast', id: 'updbar', style: 'bottom:calc(env(safe-area-inset-bottom) + 150px)' },
+    'Version ' + build + ' is ready. ',
+    h('b', { style: 'text-decoration:underline', onclick: () => forceUpdate() }, 'Update now')));
+}
+
+async function checkVersion() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!j.build || j.build === BUILD) { sessionStorage.removeItem('lexi.upd'); return; }
+    if (sessionStorage.getItem('lexi.upd') === j.build) { updateBanner(j.build); return; }  // healing once was not enough
+    sessionStorage.setItem('lexi.upd', j.build);
+    forceUpdate(true);
+  } catch (e) { /* offline: keep what we have */ }
 }
 
 // ===== init =====
 render();
+if (location.search) history.replaceState(null, '', location.pathname + location.hash);   // drop cache-busting params
+checkVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloading) return;   // first install: nothing to replace
-    reloading = true; location.reload();        // a newer version took over
+    if (!hadController || reloading) return;
+    reloading = true; location.reload();
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     reg.update();
-    setInterval(() => reg.update(), 36e5);
+    setInterval(() => reg.update(), 9e5);
   }).catch(() => { /* offline cache is optional */ });
 }
 
