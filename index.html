@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-11-29 18:05';
+const BUILD = '2026-11-29 18:09';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -347,11 +347,13 @@ function buildPatterns(word, pos, fol, pre) {
 }
 
 // --- base form of an inflected word ----------------------------------------
-function baseForm(word, forms, meanings) {
-  for (const m of meanings || []) {
-    const hit = /\b(?:simple past|past participle|present participle|gerund|plural|comparative|superlative|third-person singular[^.]*?|inflection[^.]*?)\s+of\s+([a-zA-Z][a-zA-Z-]*)/i.exec(m.def);
-    if (hit && hit[1].toLowerCase() !== word) return hit[1].toLowerCase();
-  }
+const FORM_OF = /\b(?:simple past|past tense|past participle|present participle|gerund|plural|comparative|superlative|third-person singular[^.]*?|inflection[^.]*?)\s+of\s+([a-zA-Z][a-zA-Z-]*)/i;
+function formOf(def, word) {
+  const hit = FORM_OF.exec(def || '');
+  return hit && hit[1].toLowerCase() !== word ? hit[1].toLowerCase() : '';
+}
+// Fallback for words whose entry never spells the relation out: the shortest family member the word is built on.
+function baseForm(word, forms) {
   const pref = (forms || []).filter(f => f.length >= 3 && f.length < word.length && word.startsWith(f.slice(0, Math.max(3, f.length - 1))));
   pref.sort((a, b) => a.length - b.length);
   return pref[0] && pref[0] !== word ? pref[0] : '';
@@ -419,10 +421,12 @@ async function lookupWord(word) {
   ]);
   const out = { ipa: '', meanings: [], examples: [], patterns: [], sk: [], lemma: '', wikiEx: false, syns: [], forms: [], colls: [], found: false, net: !!(dict || wik || fam || adj || fol || pre) };
   if (Array.isArray(fam)) out.forms = fam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= w.length + 7).slice(0, 10);
-  const byDef = new Map(), posCount = {}, seenEx = new Set();
+  const byDef = new Map(), posCount = {}, seenEx = new Set(), rawEx = [];
+  let lemma = '';
   const addMeaning = (src, pos, def, ex) => {
     def = plain(def).replace(/^[\s;,—-]+/, '').replace(/[\s:;,]+$/, '');
     if (!def || def.length > 220) return;
+    if (!lemma) lemma = formOf(def, w);     // checked before the cap: "run" has more senses than we keep
     pos = (pos || '').toLowerCase();
     if (pos) posCount[pos] = (posCount[pos] || 0) + 1;     // counted before dedupe: agreement across sources matters
     const k = norm(def).slice(0, 40), prev = byDef.get(k);
@@ -431,7 +435,11 @@ async function lookupWord(word) {
     byDef.set(k, m);
     if (out.meanings.length < 12) out.meanings.push(m);
   };
-  const addEx = t => { const e = usableExample(t, w, out.forms); const k = norm(e); if (e && !seenEx.has(k)) { seenEx.add(k); out.examples.push(e); } };
+  const addEx = t => {
+    if (t) rawEx.push(t);
+    const e = usableExample(t, w, out.forms), k = norm(e);
+    if (e && !seenEx.has(k)) { seenEx.add(k); out.examples.push(e); }
+  };
 
   if (Array.isArray(dict)) {
     out.found = true;
@@ -462,7 +470,7 @@ async function lookupWord(word) {
   out.meanings.forEach((m, i) => { m._s = scoreMeaning(m, i, modalPos, w); });
   out.meanings.sort((a, b) => a._s - b._s);
   out.examples = out.examples.sort((a, b) => a.length - b.length).slice(0, 6);
-  out.lemma = baseForm(w, out.forms, out.meanings);
+  out.lemma = lemma || baseForm(w, out.forms);
   const colls = [];
   (pre || []).forEach(x => { if (x.word.length > 2 && !STOP.has(x.word)) colls.push(x.word + ' ' + w); });
   (fol || []).forEach(x => { if (x.word.length > 2 && !STOP.has(x.word)) colls.push(w + ' ' + x.word); });
@@ -472,11 +480,19 @@ async function lookupWord(word) {
   let pFol = fol, pPre = pre, pWord = w;
   if (out.lemma) {
     const l = encodeURIComponent(out.lemma);
-    const [lf, lp] = await Promise.all([
+    const [lf, lp, lfam] = await Promise.all([
       getJSON('https://api.datamuse.com/words?max=12&rel_bga=' + l, 6000),
-      getJSON('https://api.datamuse.com/words?max=12&rel_bgb=' + l, 6000)
+      getJSON('https://api.datamuse.com/words?max=12&rel_bgb=' + l, 6000),
+      getJSON('https://api.datamuse.com/words?max=20&sp=' + l + '*', 6000)
     ]);
     if (lf) { pFol = lf; pPre = lp; pWord = out.lemma; }
+    if (Array.isArray(lfam)) {                              // "brought" belongs to bring, not brougham
+      const fam2 = lfam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= out.lemma.length + 7);
+      out.forms = [...new Set([out.lemma, ...fam2])].slice(0, 10);
+    }
+    seenEx.clear(); out.examples = [];
+    rawEx.forEach(t => { const e = usableExample(t, w, out.forms), k = norm(e); if (e && !seenEx.has(k)) { seenEx.add(k); out.examples.push(e); } });
+    out.examples.sort((a, b) => a.length - b.length);
   }
   out.patterns = buildPatterns(pWord, (out.meanings[0] || {}).pos, pFol, pPre);
   if (!out.examples.length) {
