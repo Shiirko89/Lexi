@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-11-29 17:55';
+const BUILD = '2026-11-29 18:05';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -301,11 +301,11 @@ function plain(s) {
   try { return (new DOMParser().parseFromString(String(s), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim(); }
   catch (e) { return String(s).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); }
 }
-function usableExample(sentence, word) {
+function usableExample(sentence, word, forms) {
   const t = plain(sentence);
   if (t.length < 15 || t.length > 170) return '';
   if (/^\d|\[\d|http/i.test(t)) return '';
-  return findInSentence(t, word, []) ? t : '';
+  return findInSentence(t, word, forms || []) ? t : '';   // "loitering" counts as an example of "loitered"
 }
 // Lower score = better default. Source order is kept; only clearly poor entries are pushed down.
 function scoreMeaning(m, i, modalPos, word) {
@@ -346,6 +346,17 @@ function buildPatterns(word, pos, fol, pre) {
   return out.slice(0, 3);
 }
 
+// --- base form of an inflected word ----------------------------------------
+function baseForm(word, forms, meanings) {
+  for (const m of meanings || []) {
+    const hit = /\b(?:simple past|past participle|present participle|gerund|plural|comparative|superlative|third-person singular[^.]*?|inflection[^.]*?)\s+of\s+([a-zA-Z][a-zA-Z-]*)/i.exec(m.def);
+    if (hit && hit[1].toLowerCase() !== word) return hit[1].toLowerCase();
+  }
+  const pref = (forms || []).filter(f => f.length >= 3 && f.length < word.length && word.startsWith(f.slice(0, Math.max(3, f.length - 1))));
+  pref.sort((a, b) => a.length - b.length);
+  return pref[0] && pref[0] !== word ? pref[0] : '';
+}
+
 // --- Slovak translations ----------------------------------------------------
 function cleanTranslation(t, maxWords) {
   t = plain(t).replace(/^[\s"'(\[]+/, '').replace(/[\s"')\].;,:]+$/g, '');
@@ -366,13 +377,13 @@ function collectSlovak(wikitext, mm) {
 }
 
 // --- example sentences from Wikipedia, used only when the dictionaries have none ---
-function sentencesWith(text, word) {
+function sentencesWith(text, word, forms) {
   const out = [];
   (String(text || '').replace(/\s+/g, ' ').match(/[^.!?]+[.!?]+/g) || []).forEach(raw => {
     const t = raw.trim();
     if (t.length < 25 || t.length > 160) return;
     if (/[[\]|=<>{}"]|\d{4}|http|\bmay refer to\b|\b[A-Z]{2,}\b/.test(t)) return;
-    const f = findInSentence(t, word, []);
+    const f = findInSentence(t, word, forms || []);
     if (!f) return;
     if (/^[A-Z]/.test(f.match) && f.before.trim()) return;        // proper noun: "USS Prudent"
     const caps = (t.match(/(?!^)\b[A-Z][a-z]+/g) || []).length;  // encyclopedic name soup
@@ -381,14 +392,14 @@ function sentencesWith(text, word) {
   });
   return out;
 }
-async function wikipediaExamples(word) {
+async function wikipediaExamples(word, forms) {
   const api = 'https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*';
   const s = await getJSON(api + '&list=search&srwhat=text&srlimit=3&srsearch=' + encodeURIComponent('"' + word + '"'), 6000);
   const titles = ((s && s.query && s.query.search) || []).map(x => x.title);
   if (!titles.length) return [];
   const e = await getJSON(api + '&prop=extracts&explaintext=1&titles=' + encodeURIComponent(titles.join('|')), 8000);
   let found = [];
-  Object.values((e && e.query && e.query.pages) || {}).forEach(pg => { found = found.concat(sentencesWith(pg.extract, word)); });
+  Object.values((e && e.query && e.query.pages) || {}).forEach(pg => { found = found.concat(sentencesWith(pg.extract, word, forms)); });
   return [...new Set(found)].sort((a, b) => a.length - b.length).slice(0, 3);
 }
 
@@ -406,7 +417,8 @@ async function lookupWord(word) {
     single ? getJSON('https://api.datamuse.com/words?max=8&rel_bga=' + enc) : null,
     single ? getJSON('https://api.datamuse.com/words?max=8&rel_bgb=' + enc) : null
   ]);
-  const out = { ipa: '', meanings: [], examples: [], patterns: [], sk: [], wikiEx: false, syns: [], forms: [], colls: [], found: false, net: !!(dict || wik || fam || adj || fol || pre) };
+  const out = { ipa: '', meanings: [], examples: [], patterns: [], sk: [], lemma: '', wikiEx: false, syns: [], forms: [], colls: [], found: false, net: !!(dict || wik || fam || adj || fol || pre) };
+  if (Array.isArray(fam)) out.forms = fam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= w.length + 7).slice(0, 10);
   const byDef = new Map(), posCount = {}, seenEx = new Set();
   const addMeaning = (src, pos, def, ex) => {
     def = plain(def).replace(/^[\s;,—-]+/, '').replace(/[\s:;,]+$/, '');
@@ -419,7 +431,7 @@ async function lookupWord(word) {
     byDef.set(k, m);
     if (out.meanings.length < 12) out.meanings.push(m);
   };
-  const addEx = t => { const e = usableExample(t, w); const k = norm(e); if (e && !seenEx.has(k)) { seenEx.add(k); out.examples.push(e); } };
+  const addEx = t => { const e = usableExample(t, w, out.forms); const k = norm(e); if (e && !seenEx.has(k)) { seenEx.add(k); out.examples.push(e); } };
 
   if (Array.isArray(dict)) {
     out.found = true;
@@ -430,7 +442,7 @@ async function lookupWord(word) {
         (m.synonyms || []).forEach(x => syn.add(x));
         for (const d of m.definitions || []) {
           (d.synonyms || []).forEach(x => syn.add(x));
-          const ex = usableExample(d.example || '', w);
+          const ex = usableExample(d.example || '', w, out.forms);
           addMeaning('dict', m.partOfSpeech, d.definition, ex);
           if (d.example) addEx(d.example);
         }
@@ -441,7 +453,7 @@ async function lookupWord(word) {
   if (wik && wik.en) {
     out.found = true;
     for (const sec of wik.en) for (const d of sec.definitions || []) {
-      const exs = (d.examples || []).map(x => usableExample(x, w)).filter(Boolean);
+      const exs = (d.examples || []).map(x => usableExample(x, w, out.forms)).filter(Boolean);
       addMeaning('wik', sec.partOfSpeech, d.definition, exs[0] || '');
       (d.examples || []).forEach(addEx);
     }
@@ -450,16 +462,25 @@ async function lookupWord(word) {
   out.meanings.forEach((m, i) => { m._s = scoreMeaning(m, i, modalPos, w); });
   out.meanings.sort((a, b) => a._s - b._s);
   out.examples = out.examples.sort((a, b) => a.length - b.length).slice(0, 6);
-  if (Array.isArray(fam)) out.forms = fam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= w.length + 7).slice(0, 10);
+  out.lemma = baseForm(w, out.forms, out.meanings);
   const colls = [];
   (pre || []).forEach(x => { if (x.word.length > 2 && !STOP.has(x.word)) colls.push(x.word + ' ' + w); });
   (fol || []).forEach(x => { if (x.word.length > 2 && !STOP.has(x.word)) colls.push(w + ' ' + x.word); });
   (adj || []).forEach(x => colls.push(x.word + ' ' + w));
   out.colls = [...new Set(colls)].slice(0, 12);
   out.sk = collectSlovak(wtext && wtext.parse && wtext.parse.wikitext, mm);
-  out.patterns = buildPatterns(w, (out.meanings[0] || {}).pos, fol, pre);
+  let pFol = fol, pPre = pre, pWord = w;
+  if (out.lemma) {
+    const l = encodeURIComponent(out.lemma);
+    const [lf, lp] = await Promise.all([
+      getJSON('https://api.datamuse.com/words?max=12&rel_bga=' + l, 6000),
+      getJSON('https://api.datamuse.com/words?max=12&rel_bgb=' + l, 6000)
+    ]);
+    if (lf) { pFol = lf; pPre = lp; pWord = out.lemma; }
+  }
+  out.patterns = buildPatterns(pWord, (out.meanings[0] || {}).pos, pFol, pPre);
   if (!out.examples.length) {
-    try { out.examples = await wikipediaExamples(w); out.wikiEx = out.examples.length > 0; } catch (e) { /* optional */ }
+    try { out.examples = await wikipediaExamples(out.lemma || w, out.forms); out.wikiEx = out.examples.length > 0; } catch (e) { /* optional */ }
   }
   return out;
 }
@@ -810,6 +831,7 @@ function openWordSheet(existing) {
   const sheetRef = {};
   const wordIn = h('input', { class: 'inp big', placeholder: 'Word or phrase', value: d.word, autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', style: 'margin-top:4px' });
   const status = h('div', { class: 'small muted', style: 'min-height:20px;margin:4px 2px' });
+  const lemmaNote = h('div');
   const meanings = h('div');
   const defIn = h('textarea', { class: 'inp', rows: 2, placeholder: 'Definition in simple English', value: d.def });
   const posIn = h('input', { class: 'inp', placeholder: 'noun / verb / adjective…', value: d.pos });
@@ -859,6 +881,18 @@ function openWordSheet(existing) {
     exNote.textContent = !d.examples.length ? 'No example found online. Write one yourself — gap-fill exercises need it.'
       : lu.wikiEx ? 'Taken from Wikipedia — check it sounds natural, or replace it with your own.' : '';
     if (!d.pattern && lu.patterns.length) { d.pattern = lu.patterns[0]; patIn.value = d.pattern; }
+    lemmaNote.replaceChildren();
+    if (lu.lemma) put(lemmaNote, h('div', { class: 'fb warn', style: 'margin:6px 0' },
+      h('b', null, '“' + d.word + '” is a form of “' + lu.lemma + '”'),
+      h('div', null, 'Learning the base form covers every form of the word.'),
+      h('button', { class: 'btn', style: 'margin-top:8px', type: 'button', onclick: () => {
+        wordIn.value = lu.lemma;
+        Object.assign(d, { word: lu.lemma, def: '', pos: '', ipa: '', pattern: '' });
+        d.examples.length = 0; d.sk.length = 0; d.forms.length = 0; d.colls.length = 0; d.syns.length = 0;
+        defIn.value = ''; posIn.value = ''; ipaIn.value = ''; patIn.value = '';
+        exChips.redraw(); skChips.redraw(); forms.redraw(); colls.redraw(); syns.redraw();
+        doLookup();
+      } }, 'Use “' + lu.lemma + '” instead')));
     lu.sk.slice(0, 1).forEach(t => { if (!d.sk.some(x => norm(x) === norm(t))) d.sk.push(t); });
     skChips.redraw();
     drawPat();
@@ -885,7 +919,7 @@ function openWordSheet(existing) {
 
   const form = h('div', null,
     h('div', { class: 'row' }, h('div', { class: 'grow' }, wordIn), h('button', { class: 'btn', type: 'button', onclick: doLookup }, 'Look up')),
-    status, meanings,
+    status, lemmaNote, meanings,
     h('label', { class: 'lbl' }, 'Definition'), defIn, skChips,
     h('div', { class: 'row', style: 'align-items:flex-start' }, h('div', { class: 'grow' }, h('label', { class: 'lbl' }, 'Part of speech'), posIn), h('div', { class: 'grow' }, h('label', { class: 'lbl' }, 'Pronunciation'), ipaIn)),
     exChips, exNote, h('label', { class: 'lbl' }, 'Grammar pattern'), patIn, patSug, forms, colls, syns,
