@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-11-29 18:09';
+const BUILD = '2026-11-29 18:11';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -352,11 +352,12 @@ function formOf(def, word) {
   const hit = FORM_OF.exec(def || '');
   return hit && hit[1].toLowerCase() !== word ? hit[1].toLowerCase() : '';
 }
-// Fallback for words whose entry never spells the relation out: the shortest family member the word is built on.
+// Fallback for entries that never spell the relation out. Only real inflections count:
+// "loitered" is a form of "loiter", but "prudent" is not a form of "prude".
 function baseForm(word, forms) {
-  const pref = (forms || []).filter(f => f.length >= 3 && f.length < word.length && word.startsWith(f.slice(0, Math.max(3, f.length - 1))));
-  pref.sort((a, b) => a.length - b.length);
-  return pref[0] && pref[0] !== word ? pref[0] : '';
+  const cands = (forms || []).filter(f => f !== word && f.length >= 3 && variants(f).some(v => v === word));
+  cands.sort((a, b) => a.length - b.length);
+  return cands[0] || '';
 }
 
 // --- Slovak translations ----------------------------------------------------
