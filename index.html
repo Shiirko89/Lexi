@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lexi — vocabulary trainer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4338ca">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lexi">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#f4f4f7;--card:#fff;--ink:#1b1b1f;--muted:#6b6b76;--line:#e4e4ea;
+  --accent:#4338ca;--accent2:#6366f1;--accent-soft:#eceafd;--on:#fff;
+  --good:#16794a;--good-bg:#e4f6ec;--bad:#b42323;--bad-bg:#fdeaea;--warn:#8a5a00;--warn-bg:#fff3d6;
+  --r:16px;--shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05);
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#0e0e12;--card:#18181d;--ink:#f0f0f4;--muted:#9a9aa6;--line:#2a2a32;
+  --accent:#8b8cf8;--accent2:#a5a6fb;--accent-soft:#23233a;--on:#0e0e12;
+  --good:#5fd69a;--good-bg:#12291d;--bad:#ff8c8c;--bad-bg:#2e1616;--warn:#f2c066;--warn-bg:#2e2410;
+  --shadow:none;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+html.noscroll,html.noscroll body{overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+#app{max-width:760px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 96px)}
+h1{font-size:28px;line-height:1.15;margin:6px 0 2px;letter-spacing:-.02em}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 4px 8px;font-weight:600}
+.sub{color:var(--muted);margin:0 0 14px}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;margin:0 0 12px;border:1px solid var(--line)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row.sp{justify-content:space-between}
+.grow{flex:1;min-width:0}
+.muted{color:var(--muted)}.small{font-size:13px}
+.btn{appearance:none;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:11px 16px;font-weight:600;cursor:pointer;min-height:44px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.btn.good{background:var(--good);border-color:var(--good);color:#fff}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--bad)}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.45}
+.btn:active{transform:scale(.98)}
+.inp{width:100%;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 14px;font-size:16px;outline:none}
+.inp:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.inp.big{font-size:20px;padding:14px;margin:10px 0 6px}
+textarea.inp{resize:vertical;min-height:70px}
+label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:14px 2px 6px}
+.stats{margin-top:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center}
+.stat b{display:block;font-size:22px;letter-spacing:-.02em}
+.stat span{font-size:11px;color:var(--muted)}
+.hero{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);border:0}
+.hero .big{font-size:44px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.hero .btn.primary{background:var(--on);color:var(--accent);border-color:var(--on)}
+.hero .btn.ghost{color:var(--on);border-color:rgba(255,255,255,.5)}
+.ladder{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:8px 0}
+.ladder i{display:block;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:var(--c)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:14px;cursor:pointer}
+.chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+.chip.sugg{border-style:dashed;color:var(--muted)}
+.chip .x{margin-left:6px;opacity:.6}
+.wrow{display:flex;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.wrow:last-child{border:0}
+.wrow .w{font-weight:700}
+.wrow .d{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pos{font-size:12px;color:var(--muted);font-style:italic;margin-left:6px;font-weight:400}
+.dots{display:flex;gap:3px}.dots i{width:6px;height:16px;border-radius:3px;background:var(--line)}.dots i.f{background:var(--accent)}
+.tag{font-size:11px;border-radius:6px;padding:2px 7px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+.tag.due{background:var(--warn-bg);color:var(--warn)}
+.tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:2px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);z-index:20}
+.tabbar button{flex:1;max-width:150px;background:none;border:0;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;padding:6px 0;cursor:pointer}
+.tabbar button.on{color:var(--accent)}
+.tabbar svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.fab{position:fixed;right:max(18px,calc(50% - 362px));bottom:calc(env(safe-area-inset-bottom) + 78px);width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--on);font-size:30px;line-height:1;box-shadow:0 6px 18px rgba(67,56,202,.4);z-index:19;cursor:pointer}
+.sheet-wrap{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:760px;max-height:94vh;max-height:94dvh;overflow:auto;border-radius:22px 22px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 24px);-webkit-overflow-scrolling:touch}
+.sheet .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;position:sticky;top:-16px;background:var(--bg);padding:8px 0;z-index:2}
+.sheet .top h3{margin:0;font-size:18px}
+.dlg{background:var(--card);border-radius:18px;padding:20px;max-width:340px;margin:auto;align-self:center}
+.sheet-wrap.mid{align-items:center;padding:20px}
+.full{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.ftop{display:flex;align-items:center;gap:12px;padding:10px 16px;max-width:760px;width:100%;margin:0 auto}
+.ftop .x{background:none;border:0;font-size:20px;color:var(--muted);padding:6px;cursor:pointer}
+.ftitle{font-size:13px;color:var(--muted);font-weight:600;white-space:nowrap}
+.bar{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.fbody{flex:1;overflow:auto;padding:8px 16px 24px;max-width:760px;width:100%;margin:0 auto;-webkit-overflow-scrolling:touch}
+.ffoot{padding:10px 16px calc(env(safe-area-inset-bottom) + 12px);max-width:760px;width:100%;margin:0 auto}
+.ffoot .row{flex-wrap:nowrap}.ffoot .row .btn{flex:1}
+.kicker{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--accent);margin:8px 0 10px}
+.prompt{font-size:22px;line-height:1.35;margin:4px 0 14px}
+.prompt.word{font-size:34px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.blank{display:inline-block;min-width:90px;border-bottom:3px solid var(--accent);text-align:center;color:var(--accent);font-weight:700}
+.blank.filled{border-color:var(--good);color:var(--good)}
+.opt{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:13px 14px;margin:0 0 9px;cursor:pointer;font-size:16px}
+.opt .k{flex:none;width:24px;height:24px;border-radius:7px;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:700;display:grid;place-items:center}
+.opt.right{border-color:var(--good);background:var(--good-bg)}.opt.wrong{border-color:var(--bad);background:var(--bad-bg)}
+.opt:disabled{opacity:1}
+.fb{border-radius:14px;padding:12px 14px;margin:12px 0;font-size:15px}
+.fb.good{background:var(--good-bg);color:var(--good)}.fb.bad{background:var(--bad-bg);color:var(--bad)}.fb.warn{background:var(--warn-bg);color:var(--warn)}
+.fb b{display:block;font-size:16px}
+.hint{font-family:ui-monospace,Menlo,monospace;letter-spacing:.12em;color:var(--muted);min-height:20px;margin:2px 2px 8px}
+.wc{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:14px 16px;margin:12px 0}
+.wc .t{font-size:24px;font-weight:700;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wc .ipa{color:var(--muted);font-size:15px;font-weight:400}
+.wc .def{margin:8px 0}
+.wc ul{margin:6px 0;padding-left:18px}.wc li{margin:4px 0}
+.wc .meta{font-size:13px;color:var(--muted);margin-top:8px}
+.wc mark{background:var(--accent-soft);color:var(--accent);border-radius:4px;padding:0 3px;font-weight:600}
+.spk{border:0;background:var(--accent-soft);color:var(--accent);width:36px;height:36px;border-radius:50%;font-size:16px;cursor:pointer;flex:none}
+.lesson li{margin:6px 0}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--accent-soft);color:var(--accent)}
+.empty{text-align:center;padding:30px 10px;color:var(--muted)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 90px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:90;max-width:90%}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.sw:last-child{border:0}
+.step{display:flex;align-items:center;gap:8px}.step button{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:18px}
+.mic{width:84px;height:84px;border-radius:50%;border:0;background:var(--accent);color:var(--on);font-size:32px;margin:14px auto;display:block}
+.mic.live{animation:pulse 1s infinite}@keyframes pulse{50%{transform:scale(1.08)}}
+.sugg-title{font-size:12px;color:var(--muted);margin:8px 0 4px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:rot .7s linear infinite;vertical-align:-2px}@keyframes rot{to{transform:rotate(360deg)}}
+
+.chip.long{border-radius:12px;text-align:left;line-height:1.35}
+.chips{max-width:100%}
+
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+/* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
+
+// ===== utils =====
+const DAY = 864e5;
+const $ = (s, r = document) => r.querySelector(s);
+const rand = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const deacc = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+const norm = s => deacc(String(s || '')).toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim();
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+const ymd = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'value') el.value = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+// append that ignores null/false and flattens arrays (Element.append would print "null"/"false")
+function put(el, ...kids) {
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return el;
+}
+
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  if (!m) return n; if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+
+// ===== store =====
+const KEY = 'lexi.v1';
+const defaults = () => ({ v: 1, words: [], log: {}, grammar: {}, settings: { newPerDay: 5, sessionSize: 15, voice: '', rate: 0.9, autoSpeak: true } });
+let S = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(KEY));
+    if (j && Array.isArray(j.words)) { const d = defaults(); return Object.assign(d, j, { settings: Object.assign(d.settings, j.settings) }); }
+  } catch (e) { /* first run or storage blocked */ }
+  return defaults();
+})();
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage blocked */ } }
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
+
+function newWord(o) {
+  return Object.assign({
+    id: uid(), word: '', pos: '', ipa: '', def: '', examples: [], forms: [], colls: [], syns: [], pattern: '', note: '',
+    added: Date.now(), stage: 0, due: 0, reps: 0, lapses: 0, last: 0, lastType: ''
+  }, o);
+}
+const logToday = () => (S.log[ymd()] = S.log[ymd()] || { reviews: 0, correct: 0, newSeen: 0 });
+
+// ===== spaced repetition =====
+const STAGE_DAYS = [0, 1, 3, 7, 14, 30, 60, 120];
+const isNew = w => w.reps === 0;
+const isDue = w => w.reps > 0 && w.due <= Date.now();
+const isMastered = w => w.stage >= 5;
+
+function applyGrade(item) {
+  const w = item.w, res = item.missed ? 'again' : item.hard ? 'hard' : 'good';
+  const wasNew = w.reps === 0;
+  w.reps++; w.last = Date.now();
+  if (res === 'again') { w.lapses++; w.stage = wasNew ? 1 : Math.max(1, w.stage - 2); }
+  else if (res === 'good') w.stage = wasNew ? 1 : Math.min(7, w.stage + 1);
+  else w.stage = Math.max(1, w.stage);
+  const days = res === 'hard' ? Math.max(1, Math.ceil(STAGE_DAYS[w.stage] * 0.6)) : STAGE_DAYS[w.stage];
+  w.due = startOfToday() + Math.max(1, days) * DAY;
+  if (wasNew) logToday().newSeen++;
+  return res;
+}
+
+function streak() {
+  let n = 0; const d = new Date();
+  if (!(S.log[ymd(d)] && S.log[ymd(d)].reviews > 0)) d.setDate(d.getDate() - 1);
+  while (S.log[ymd(d)] && S.log[ymd(d)].reviews > 0) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+
+// ===== speech =====
+const TTS = 'speechSynthesis' in window;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+let VOICES = [];
+function loadVoices() { if (TTS) VOICES = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); }
+if (TTS) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function pickVoice() {
+  if (S.settings.voice) { const v = VOICES.find(v => v.name === S.settings.voice); if (v) return v; }
+  return VOICES.find(v => /premium|enhanced/i.test(v.name) && /en-(US|GB)/.test(v.lang)) || VOICES.find(v => /en-(US|GB)/.test(v.lang)) || VOICES[0];
+}
+function say(text, slow) {
+  if (!TTS || !text) return false;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text), v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+    u.rate = (S.settings.rate || 0.9) * (slow ? 0.65 : 1);
+    speechSynthesis.speak(u);
+  } catch (e) { return false; }
+  return true;
+}
+
+// ===== text matching =====
+function variants(word) {
+  const parts = word.trim().split(/\s+/), first = parts[0], rest = parts.slice(1).join(' ');
+  const set = new Set([first, first + 's', first + 'es', first + 'ed', first + 'd', first + 'ing', first + 'er']);
+  if (first.endsWith('e')) set.add(first.slice(0, -1) + 'ing');
+  if (first.endsWith('y')) { set.add(first.slice(0, -1) + 'ies'); set.add(first.slice(0, -1) + 'ied'); }
+  if (/[^aeiou][aeiou][^aeiouwxy]$/.test(first)) { const l = first.slice(-1); set.add(first + l + 'ed'); set.add(first + l + 'ing'); }
+  return [...set].map(v => (rest ? v + ' ' + rest : v));
+}
+function findInSentence(sentence, word, forms) {
+  const cands = [...variants(word), ...(forms || [])].filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const c of cands) {
+    const re = new RegExp('(^|[^\\p{L}])(' + escRe(c) + ')(?=$|[^\\p{L}])', 'iu'), m = re.exec(sentence);
+    if (m) { const st = m.index + m[1].length; return { before: sentence.slice(0, st), match: m[2], after: sentence.slice(st + m[2].length), sentence }; }
+  }
+  return null;
+}
+function highlight(sentence, w) {
+  const f = findInSentence(sentence, w.word, w.forms);
+  return f ? [f.before, h('mark', null, f.match), f.after] : [sentence];
+}
+
+// ===== online lookup (dictionaryapi.dev + Datamuse; both optional) =====
+async function getJSON(url, ms = 7000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(url, { signal: c.signal }); return r.ok ? await r.json() : null; } catch (e) { return null; } finally { clearTimeout(t); }
+}
+const STOP = new Set('a an the of to in on at for and or but with by from as is are was were be it its this that these those not no so than then very more most'.split(' '));
+async function lookupWord(word) {
+  const w = word.trim().toLowerCase(), enc = encodeURIComponent(w);
+  const stem = encodeURIComponent(w.length <= 4 ? w : w.slice(0, Math.max(4, w.length - 2)));
+  const single = !/\s/.test(w);
+  const [dict, fam, adj, fol, pre] = await Promise.all([
+    getJSON('https://api.dictionaryapi.dev/api/v2/entries/en/' + enc),
+    single ? getJSON('https://api.datamuse.com/words?max=25&sp=' + stem + '*') : null,
+    single ? getJSON('https://api.datamuse.com/words?max=5&rel_jjb=' + enc) : null,
+    single ? getJSON('https://api.datamuse.com/words?max=8&rel_bga=' + enc) : null,
+    single ? getJSON('https://api.datamuse.com/words?max=8&rel_bgb=' + enc) : null
+  ]);
+  const out = { ipa: '', meanings: [], syns: [], forms: [], colls: [], found: false, net: !!(dict || fam || adj || fol || pre) };
+  if (Array.isArray(dict)) {
+    out.found = true; const syn = new Set();
+    for (const e of dict) {
+      if (!out.ipa) out.ipa = e.phonetic || (e.phonetics || []).map(p => p.text).find(Boolean) || '';
+      for (const m of e.meanings || []) {
+        (m.synonyms || []).forEach(s => syn.add(s));
+        for (const d of m.definitions || []) { (d.synonyms || []).forEach(s => syn.add(s)); if (out.meanings.length < 8) out.meanings.push({ pos: m.partOfSpeech, def: d.definition, ex: d.example || '' }); }
+      }
+    }
+    out.syns = [...syn].filter(s => !/\s/.test(s)).slice(0, 8);
+  }
+  if (Array.isArray(fam)) out.forms = fam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= w.length + 7).slice(0, 10);
+  const colls = [];
+  (pre || []).forEach(x => { if (x.word.length > 2 && !STOP.has(x.word)) colls.push(x.word + ' ' + w); });
+  (fol || []).forEach(x => { if (x.word.length > 2 && !STOP.has(x.word)) colls.push(w + ' ' + x.word); });
+  (adj || []).forEach(x => colls.push(x.word + ' ' + w));
+  out.colls = [...new Set(colls)].slice(0, 12);
+  return out;
+}
+
+// ===== full-screen frame =====
+function frame(opts) {
+  const bar = h('div', { class: 'bar' }, h('i'));
+  const wrap = h('div', { class: 'full' });
+  const body = h('div', { class: 'fbody' }), foot = h('div', { class: 'ffoot' });
+  wrap.append(
+    h('div', { class: 'ftop' }, h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: () => opts.onClose && opts.onClose() }, '✕'), bar, h('div', { class: 'ftitle' }, opts.title || '')),
+    body, foot);
+  document.body.append(wrap);
+  document.documentElement.classList.add('noscroll');
+  return {
+    wrap, body, foot,
+    progress(p) { bar.firstChild.style.width = Math.round(Math.max(0, Math.min(1, p)) * 100) + '%'; },
+    close() { wrap.remove(); document.documentElement.classList.remove('noscroll'); if (TTS) try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+  };
+}
+
+// ===== building blocks =====
+function speakBtn(text, slow) { return h('button', { class: 'spk', type: 'button', 'aria-label': 'Listen', onclick: e => { e.stopPropagation(); say(text, slow); } }, slow ? '🐢' : '🔊'); }
+
+function wordCard(w, o = {}) {
+  const kids = [h('div', { class: 't' }, w.word, TTS && speakBtn(w.word), w.ipa && h('span', { class: 'ipa' }, w.ipa), w.pos && h('span', { class: 'pos' }, w.pos))];
+  kids.push(h('div', { class: 'def' }, w.def));
+  const ex = o.compact ? w.examples.slice(0, 1) : w.examples;
+  if (ex.length) kids.push(h('ul', null, ex.map(s => h('li', null, highlight(s, w)))));
+  const meta = [];
+  if (w.pattern) meta.push(['Pattern', w.pattern]);
+  if (w.forms.length) meta.push(['Word family', w.forms.join(', ')]);
+  if (w.colls.length) meta.push(['Goes with', w.colls.join(' · ')]);
+  if (w.syns.length && !o.compact) meta.push(['Similar', w.syns.join(', ')]);
+  if (w.note && !o.compact) meta.push(['My note', w.note]);
+  meta.forEach(([k, v]) => kids.push(h('div', { class: 'meta' }, h('b', null, k + ': '), v)));
+  return h('div', { class: 'wc' }, kids);
+}
+
+function sentenceNode(c, filled) {
+  return h('div', { class: 'prompt' }, c.before, h('span', { class: 'blank' + (filled ? ' filled' : '') }, filled ? c.match : '      '), c.after);
+}
+
+function buildMcq(o) {
+  let done = false;
+  const btns = o.options.map((t, i) => h('button', {
+    class: 'opt', type: 'button', onclick: () => {
+      if (done) return; done = true;
+      btns.forEach((b, j) => { b.disabled = true; if (j === o.correct) b.classList.add('right'); });
+      if (i !== o.correct) btns[i].classList.add('wrong');
+      o.onSubmit({ ok: i === o.correct, answer: t });
+    }
+  }, h('span', { class: 'k' }, String(i + 1)), h('span', null, t)));
+  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, btns);
+}
+
+function buildTyped(o) {
+  let hinted = false, done = false;
+  const input = h('input', { type: 'text', class: 'inp big', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', placeholder: o.placeholder || 'Type your answer' });
+  const hintEl = h('div', { class: 'hint' }, o.preHint || '');
+  const hintBtn = o.hint && !o.preHint ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { hinted = true; hintEl.textContent = o.hint(); hintBtn.disabled = true; input.focus(); } }, 'Hint') : null;
+  const submit = () => {
+    if (done || !norm(input.value)) return;
+    const r = o.check(input.value);
+    done = true; input.disabled = true; if (hintBtn) hintBtn.disabled = true; checkBtn.disabled = true;
+    o.onSubmit(Object.assign({ hinted, answer: input.value }, r));
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  const checkBtn = h('button', { class: 'btn primary', type: 'button', onclick: submit }, 'Check');
+  setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 60);
+  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, input, hintEl, h('div', { class: 'row' }, hintBtn, checkBtn));
+}
+
+const lettersHint = (word, n = 1) => word.split(' ').map(p => p.slice(0, n) + ' ' + '_ '.repeat(Math.max(0, p.length - n)).trim()).join('   ') + '  (' + word.replace(/ /g, '').length + ' letters)';
+function checkText(ans, expected, base) {
+  const a = norm(ans), e = norm(expected);
+  if (a === e) return { ok: true };
+  if (base && a === norm(base) && e !== norm(base)) return { ok: true, close: true, msg: 'Right word, but this sentence needs “' + expected + '”.' };
+  if (e.length >= 5 && lev(a, e) <= 1) return { ok: true, close: true, msg: 'Almost — check the spelling: ' + expected };
+  return { ok: false };
+}
+
+// ===== vocabulary exercises =====
+function clozeFor(w, baseOnly) {
+  for (const s of shuffle(w.examples)) {
+    const c = findInSentence(s, w.word, w.forms);
+    if (c && (!baseOnly || norm(c.match) === norm(w.word))) return c;
+  }
+  return null;
+}
+function collocFor(w) {
+  for (const p of shuffle(w.colls)) {
+    const c = findInSentence(p, w.word, w.forms);
+    if (c && p.trim().split(/\s+/).length >= 2) return c;
+  }
+  return null;
+}
+function formsFor(w) {
+  if (/\s/.test(w.word)) return null;
+  const fam = [...new Set([w.word, ...w.forms].map(x => x.toLowerCase()))].filter(x => !/\s/.test(x));
+  if (fam.length < 2) return null;
+  for (const s of shuffle(w.examples)) {
+    const c = findInSentence(s, w.word, w.forms);
+    if (c && fam.includes(c.match.toLowerCase())) {
+      const opts = shuffle([c.match.toLowerCase(), ...shuffle(fam.filter(x => x !== c.match.toLowerCase())).slice(0, 3)]);
+      return { c, opts, correct: opts.indexOf(c.match.toLowerCase()) };
+    }
+  }
+  return null;
+}
+function others(w, n) {
+  const o = S.words.filter(x => x.id !== w.id);
+  const same = o.filter(x => x.pos && x.pos === w.pos);
+  return shuffle([...shuffle(same), ...shuffle(o.filter(x => !same.includes(x)))]).slice(0, n);
+}
+function mcqSet(correct, wrongs) { const opts = shuffle([correct, ...wrongs]); return { opts, correct: opts.indexOf(correct) }; }
+
+function pickType(item) {
+  const w = item.w, st = w.stage, deckOk = S.words.length >= 3;
+  const can = {
+    meaning: deckOk, def2word: deckOk, clozeMc: deckOk && !!clozeFor(w, true), clozeTyped: !!clozeFor(w), forms: !!formsFor(w),
+    colloc: !!collocFor(w), dictation: TTS, speak: !!SR && TTS, write: true, typed: true
+  };
+  let pool;
+  if (item.missed) pool = ['def2word', 'meaning', 'clozeMc'];
+  else if (item.kind === 'new') pool = item.progress === 0 ? ['meaning'] : ['clozeMc', 'def2word'];
+  else if (st <= 1) pool = ['def2word', 'clozeMc', 'meaning'];
+  else if (st === 2) pool = ['typed', 'clozeMc', 'dictation'];
+  else if (st === 3) pool = ['clozeTyped', 'dictation', 'typed', 'colloc'];
+  else if (st === 4) pool = ['forms', 'colloc', 'clozeTyped', 'typed'];
+  else pool = ['write', 'speak', 'clozeTyped', 'colloc', 'forms', 'dictation', 'typed'];
+  pool = pool.filter(t => can[t]);
+  if (!pool.length) pool = ['typed'];
+  const alt = pool.filter(t => t !== w.lastType);
+  return rand(alt.length ? alt : pool);
+}
+
+// returns {node, reveal, filled?}
+function makeExercise(item, submit) {
+  const w = item.w, type = pickType(item);
+  w.lastType = type;
+  const preHint = S.words.length < 3 && item.kind === 'new' ? lettersHint(w.word, 1) : '';
+  switch (type) {
+    case 'meaning': {
+      const m = mcqSet(clip(w.def, 120), others(w, 3).map(x => clip(x.def, 120)));
+      return { type, reveal: clip(w.def, 120), node: buildMcq({ kicker: 'What does it mean?', prompt: h('div', { class: 'prompt word' }, w.word, TTS && speakBtn(w.word), w.ipa && h('span', { class: 'pos' }, w.ipa)), options: m.opts, correct: m.correct, onSubmit: submit }) };
+    }
+    case 'def2word': {
+      const m = mcqSet(w.word, others(w, 3).map(x => x.word));
+      return { type, reveal: w.word, node: buildMcq({ kicker: 'Which word fits?', prompt: h('div', { class: 'prompt' }, w.pos ? '(' + w.pos + ') ' : '', w.def), options: m.opts, correct: m.correct, onSubmit: submit }) };
+    }
+    case 'clozeMc': {
+      const c = clozeFor(w, true), m = mcqSet(w.word, others(w, 3).map(x => x.word)), prompt = sentenceNode(c);
+      return { type, reveal: w.word, node: buildMcq({ kicker: 'Fill the gap', prompt, options: m.opts, correct: m.correct, onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = w.word; b.classList.add('filled'); } } }) };
+    }
+    case 'clozeTyped': {
+      const c = clozeFor(w), prompt = h('div', null, sentenceNode(c), h('div', { class: 'small muted' }, w.pos ? w.pos + ' · ' : '', 'use the right form'));
+      return { type, reveal: c.match, node: buildTyped({ kicker: 'Fill the gap', prompt, preHint, hint: () => lettersHint(c.match), check: v => checkText(v, c.match, w.word), onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = c.match; b.classList.add('filled'); } } }) };
+    }
+    case 'typed':
+      return { type, reveal: w.word, node: buildTyped({ kicker: 'Recall the word', prompt: h('div', { class: 'prompt' }, w.pos ? '(' + w.pos + ') ' : '', w.def), preHint, hint: () => lettersHint(w.word), check: v => checkText(v, w.word), onSubmit: submit }) };
+    case 'dictation': {
+      const prompt = h('div', { class: 'row', style: 'margin:10px 0' }, speakBtn(w.word), speakBtn(w.word, true), h('span', { class: 'muted' }, 'Listen, then type the word'));
+      setTimeout(() => say(w.word), 80);
+      return { type, reveal: w.word, node: buildTyped({ kicker: 'Dictation', prompt, hint: () => lettersHint(w.word), check: v => checkText(v, w.word), onSubmit: submit }) };
+    }
+    case 'forms': {
+      const f = formsFor(w), prompt = sentenceNode(f.c);
+      return { type, reveal: f.c.match, node: buildMcq({ kicker: 'Choose the right word form', prompt, options: f.opts, correct: f.correct, onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = f.c.match; b.classList.add('filled'); } } }) };
+    }
+    case 'colloc': {
+      const c = collocFor(w), prompt = h('div', null, h('div', { class: 'prompt' }, c.before, h('span', { class: 'blank' }, '      '), c.after), h('div', { class: 'small muted' }, 'Meaning: ', clip(w.def, 110)));
+      return { type, reveal: c.match, node: buildTyped({ kicker: 'Natural word partners', prompt, hint: () => lettersHint(c.match), check: v => checkText(v, c.match, w.word), onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = c.match; b.classList.add('filled'); } } }) };
+    }
+    case 'write': return { type, reveal: '', node: buildWrite(w, submit) };
+    case 'speak': return { type, reveal: w.word, node: buildSpeak(w, submit) };
+  }
+}
+
+function buildWrite(w, submit) {
+  const ta = h('textarea', { class: 'inp', rows: 3, placeholder: 'Write your own sentence…' });
+  const area = h('div');
+  const btn = h('button', { class: 'btn primary', type: 'button', onclick: () => {
+    const v = ta.value.trim(); if (!v) return;
+    ta.disabled = true; btn.remove();
+    const used = !!findInSentence(v, w.word, w.forms);
+    put(area, 
+      h('div', { class: 'fb ' + (used ? 'good' : 'warn') }, used ? 'You used the word. Now judge honestly: is the sentence natural and grammatical?' : 'I can’t find “' + w.word + '” or a listed form in your sentence.'),
+      w.examples.length ? h('div', { class: 'wc' }, h('div', { class: 'meta' }, h('b', null, 'Model: ')), h('ul', null, w.examples.slice(0, 2).map(s => h('li', null, highlight(s, w))))) : null,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn good', type: 'button', onclick: () => submit({ ok: true, selfGraded: true }) }, 'Natural and correct'),
+        h('button', { class: 'btn', type: 'button', onclick: () => submit({ ok: false, selfGraded: true, msg: 'Compare with the model and try again soon.' }) }, 'Needs work')));
+  } }, 'Check');
+  setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 60);
+  return h('div', { class: 'ex' }, h('div', { class: 'kicker' }, 'Use it'), h('div', { class: 'prompt' }, 'Write a sentence with ', h('b', null, w.word), ' (', w.pos || 'word', ')'), h('div', { class: 'small muted', style: 'margin:-6px 0 10px' }, w.def), ta, h('div', { class: 'row', style: 'margin-top:8px' }, btn), area);
+}
+
+function buildSpeak(w, submit) {
+  let done = false;
+  const status = h('div', { class: 'hint', style: 'text-align:center' }, 'Tap the mic and say the word');
+  const mic = h('button', { class: 'mic', type: 'button', 'aria-label': 'Speak' }, '🎤');
+  const finish = r => { if (done) return; done = true; mic.disabled = true; skip.disabled = true; submit(r); };
+  mic.onclick = () => {
+    if (done) return;
+    let rec; try { rec = new SR(); } catch (e) { status.textContent = 'Speech recognition isn’t available here.'; return; }
+    rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 5;
+    mic.classList.add('live'); status.textContent = 'Listening…';
+    rec.onresult = e => {
+      mic.classList.remove('live');
+      const alts = [...e.results[0]].map(a => norm(a.transcript)), target = norm(w.word);
+      const ok = alts.some(t => t === target || t.split(' ').includes(target));
+      finish(ok ? { ok: true, msg: 'I heard: “' + alts[0] + '”' } : { ok: false, msg: 'I heard: “' + alts[0] + '”. Listen and compare.' });
+    };
+    rec.onerror = () => { mic.classList.remove('live'); status.textContent = 'Couldn’t hear that — try again or skip.'; };
+    rec.onend = () => mic.classList.remove('live');
+    try { rec.start(); } catch (e) { status.textContent = 'Couldn’t start the microphone.'; }
+  };
+  const skip = h('button', { class: 'btn ghost', type: 'button', onclick: () => finish({ ok: true, close: true, msg: 'Skipped speaking.' }) }, 'Skip');
+  return h('div', { class: 'ex' }, h('div', { class: 'kicker' }, 'Say it aloud'), h('div', { class: 'prompt' }, 'Say the word that means: ', w.def), mic, status, h('div', { class: 'row', style: 'justify-content:center' }, skip));
+}
+
+// ===== session controller =====
+function buildQueue(mode) {
+  const now = Date.now(), cap = S.settings.sessionSize;
+  let items = [];
+  if (mode === 'practice') {
+    items = S.words.filter(w => w.reps > 0).sort((a, b) => (a.stage - b.stage) || (b.lapses - a.lapses)).slice(0, 10).map(w => ({ w, kind: 'practice', need: 1 }));
+  } else {
+    const due = S.words.filter(isDue).sort((a, b) => a.due - b.due).slice(0, cap);
+    const left = Math.max(0, S.settings.newPerDay - logToday().newSeen);
+    const fresh = S.words.filter(isNew).sort((a, b) => a.added - b.added).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
+    items = [...due.map(w => ({ w, kind: 'review', need: 1 })), ...fresh.map(w => ({ w, kind: 'new', need: 2 }))];
+    // mix new words in after the first few reviews
+    const rv = items.filter(i => i.kind === 'review'), nw = items.filter(i => i.kind === 'new');
+    items = []; while (rv.length || nw.length) { for (let k = 0; k < 3 && rv.length; k++) items.push(rv.shift()); if (nw.length) items.push(nw.shift()); }
+  }
+  return items.map(i => Object.assign(i, { progress: 0, missed: false, hard: false, met: i.kind !== 'new' }));
+}
+
+function startSession(mode) {
+  const queue = buildQueue(mode);
+  if (!queue.length) { toast('Nothing to study yet.'); return; }
+  const total = queue.reduce((n, i) => n + i.need, 0);
+  const T = { mode, queue, total, doneUnits: 0, answered: 0, correct: 0, results: [], current: null };
+  const F = frame({ title: mode === 'practice' ? 'Practice' : 'Session', onClose: () => { F.close(); render(); } });
+
+  function next() {
+    F.foot.replaceChildren(); F.body.replaceChildren();
+    F.progress(T.doneUnits / T.total);
+    const item = T.queue.shift();
+    if (!item) return summary();
+    T.current = item;
+    if (!item.met) { // introduce a new word before testing it
+      item.met = true;
+      put(F.body, h('div', { class: 'kicker' }, 'New word'), wordCard(item.w), h('p', { class: 'muted small' }, 'Read the meaning and example, say it out loud, then I’ll test you.'));
+      if (S.settings.autoSpeak) say(item.w.word);
+      put(F.foot, h('button', { class: 'btn primary wide', type: 'button', onclick: () => { T.queue.unshift(item); next(); } }, 'Got it — test me'));
+      return;
+    }
+    const ex = makeExercise(item, r => answered(item, ex, r));
+    put(F.body, ex.node);
+  }
+
+  function answered(item, ex, r) {
+    const lg = logToday(); T.answered++; lg.reviews++;
+    const ok = !!r.ok; if (ok) { T.correct++; lg.correct++; }
+    if (ok) { item.progress++; if (r.close || r.hinted) item.hard = true; }
+    else { item.missed = true; item.hard = true; }
+    const finished = ok && item.progress >= item.need;
+    if (ok) T.doneUnits++;
+    if (finished) { if (T.mode !== 'practice') item.result = applyGrade(item); else item.result = 'practice'; T.results.push(item); }
+    else T.queue.splice(Math.min(T.queue.length, ok ? 4 : 3), 0, item);
+    save(); F.progress(T.doneUnits / T.total);
+    const cls = !ok ? 'bad' : (r.close || r.hinted) ? 'warn' : 'good';
+    const title = !ok ? 'Not quite' : r.close ? 'Almost' : r.hinted ? 'Correct (with a hint)' : 'Correct';
+    put(F.body, 
+      h('div', { class: 'fb ' + cls }, h('b', null, title), r.msg && h('div', null, r.msg), !ok && ex.reveal && h('div', null, 'Answer: ', h('b', null, ex.reveal))),
+      wordCard(item.w, { compact: true }));
+    if (ok && S.settings.autoSpeak && ex.type !== 'dictation') say(item.w.word);
+    const btn = h('button', { class: 'btn primary wide', type: 'button', onclick: next }, 'Continue');
+    F.foot.replaceChildren(btn);
+    setTimeout(() => { try { btn.focus({ preventScroll: true }); } catch (e) { /* ignore */ } F.body.scrollTo({ top: F.body.scrollHeight, behavior: 'smooth' }); }, 80);
+  }
+
+  function summary() {
+    F.progress(1);
+    const acc = T.answered ? Math.round(100 * T.correct / T.answered) : 0;
+    const tough = T.results.filter(i => i.missed).map(i => i.w);
+    const nextDue = S.words.filter(w => w.reps > 0 && w.due <= startOfToday() + DAY + DAY - 1 && w.due > Date.now()).length;
+    put(F.body, 
+      h('h1', null, 'Session complete'),
+      h('div', { class: 'stats' }, [[T.results.length, 'words'], [T.answered, 'answers'], [acc + '%', 'accuracy'], [streak(), 'day streak']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
+      tough.length ? h('div', { class: 'card' }, h('b', null, 'Needs another look'), h('ul', null, tough.map(w => h('li', null, h('b', null, w.word), ' — ', clip(w.def, 70))))) : h('div', { class: 'card' }, 'No misses this time.'),
+      T.mode !== 'practice' && nextDue ? h('p', { class: 'muted' }, nextDue + ' word' + (nextDue > 1 ? 's are' : ' is') + ' coming up for review tomorrow.') : null);
+    put(F.foot, h('button', { class: 'btn primary wide', type: 'button', onclick: () => { F.close(); render(); } }, 'Done'));
+  }
+  next();
+}
+
+// ===== overlays =====
+function toast(msg) {
+  const t = h('div', { class: 'toast' }, msg); document.body.append(t); setTimeout(() => t.remove(), 2400);
+}
+function openSheet(title, content, onClose) {
+  const wrap = h('div', { class: 'sheet-wrap' });
+  const close = () => { wrap.remove(); document.documentElement.classList.remove('noscroll'); onClose && onClose(); };
+  wrap.addEventListener('click', e => { if (e.target === wrap) close(); });
+  wrap.append(h('div', { class: 'sheet' }, h('div', { class: 'top' }, h('h3', null, title), h('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Close')), content));
+  document.body.append(wrap); document.documentElement.classList.add('noscroll');
+  return { close, wrap };
+}
+function confirmBox(msg, okLabel = 'Delete') {
+  return new Promise(res => {
+    const wrap = h('div', { class: 'sheet-wrap mid' });
+    const end = v => { wrap.remove(); res(v); };
+    wrap.append(h('div', { class: 'dlg' }, h('p', { style: 'margin-top:0' }, msg), h('div', { class: 'row' }, h('button', { class: 'btn grow', type: 'button', onclick: () => end(false) }, 'Cancel'), h('button', { class: 'btn grow danger', type: 'button', onclick: () => end(true) }, okLabel))));
+    document.body.append(wrap);
+  });
+}
+
+// ===== add / edit word =====
+function chipField(label, arr, suggestions, placeholder, long) {
+  const box = h('div'), list = h('div', { class: 'chips' }), sug = h('div');
+  const input = h('input', { class: 'inp', placeholder, autocapitalize: 'none', autocorrect: 'off', style: 'margin-top:8px' });
+  const add = v => { v = v.trim(); if (v && !arr.some(x => x.toLowerCase() === v.toLowerCase())) { arr.push(v); draw(); } };
+  const draw = () => {
+    list.replaceChildren(...arr.map((v, i) => h('span', { class: 'chip on' + (long ? ' long' : ''), onclick: () => { arr.splice(i, 1); draw(); } }, v, h('span', { class: 'x' }, '×'))));
+    const pool = (suggestions() || []).filter(s => !arr.some(x => x.toLowerCase() === s.toLowerCase()));
+    sug.replaceChildren(pool.length ? h('div', { class: 'sugg-title' }, 'Suggestions — tap to add'): '', h('div', { class: 'chips' }, pool.map(s => h('span', { class: 'chip sugg' + (long ? ' long' : ''), onclick: () => add(s) }, '+ ' + s))));
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(input.value); input.value = ''; } });
+  input.addEventListener('blur', () => { add(input.value); input.value = ''; });
+  box.append(h('label', { class: 'lbl' }, label), list, input, sug);
+  box.redraw = draw; draw();
+  return box;
+}
+
+function openWordSheet(existing) {
+  const d = existing ? JSON.parse(JSON.stringify(existing)) : newWord({});
+  let lu = null;
+  const sheetRef = {};
+  const wordIn = h('input', { class: 'inp big', placeholder: 'Word or phrase', value: d.word, autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', style: 'margin-top:4px' });
+  const status = h('div', { class: 'small muted', style: 'min-height:20px;margin:4px 2px' });
+  const meanings = h('div');
+  const defIn = h('textarea', { class: 'inp', rows: 2, placeholder: 'Definition in simple English', value: d.def });
+  const posIn = h('input', { class: 'inp', placeholder: 'noun / verb / adjective…', value: d.pos });
+  const ipaIn = h('input', { class: 'inp', placeholder: 'Pronunciation', value: d.ipa });
+  const patIn = h('input', { class: 'inp', placeholder: 'e.g. depend ON sth · suggest + -ing', value: d.pattern });
+  const noteIn = h('textarea', { class: 'inp', rows: 2, placeholder: 'Where you met it, a memory trick…', value: d.note });
+  defIn.oninput = () => d.def = defIn.value; posIn.oninput = () => d.pos = posIn.value; ipaIn.oninput = () => d.ipa = ipaIn.value;
+  patIn.oninput = () => d.pattern = patIn.value; noteIn.oninput = () => d.note = noteIn.value;
+  const exBox = h('div'), exChips = chipField('Example sentences', d.examples, () => (lu ? lu.meanings.map(m => m.ex).filter(Boolean) : []), 'Add a sentence you met or wrote', true);
+  const forms = chipField('Word family (other forms)', d.forms, () => (lu ? lu.forms : []), 'e.g. decision, decisive');
+  const colls = chipField('Common phrases / collocations', d.colls, () => (lu ? lu.colls : []), 'e.g. make a decision');
+  const syns = chipField('Similar words', d.syns, () => (lu ? lu.syns : []), 'synonyms');
+
+  function drawMeanings() {
+    meanings.replaceChildren();
+    if (!lu || !lu.meanings.length) return;
+    put(meanings, h('div', { class: 'sugg-title' }, 'Dictionary meanings — tap one to use it'),
+      lu.meanings.map(m => h('div', { class: 'card', style: 'padding:10px 12px;margin:6px 0;cursor:pointer', onclick: () => { d.def = m.def; d.pos = m.pos || d.pos; defIn.value = d.def; posIn.value = d.pos; if (m.ex && !d.examples.includes(m.ex)) { d.examples.push(m.ex); exChips.redraw(); } } }, h('span', { class: 'pill' }, m.pos || '—'), ' ', m.def)));
+  }
+  async function doLookup() {
+    const v = wordIn.value.trim(); if (!v) return;
+    d.word = v; status.replaceChildren(h('span', { class: 'spin' }), ' Looking up…');
+    lu = await lookupWord(v);
+    if (!lu.net) status.textContent = 'Can’t reach the online dictionary — fill the fields in by hand.';
+    else if (!lu.found) status.textContent = 'No dictionary entry found — you can still add it yourself.';
+    else status.textContent = 'Found it. Pick a meaning and tick what you want to keep.';
+    if (lu.ipa && !d.ipa) { d.ipa = lu.ipa; ipaIn.value = d.ipa; }
+    if (lu.meanings.length === 1 && !d.def) { d.def = lu.meanings[0].def; d.pos = lu.meanings[0].pos; defIn.value = d.def; posIn.value = d.pos; }
+    drawMeanings(); exChips.redraw(); forms.redraw(); colls.redraw(); syns.redraw();
+  }
+  wordIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doLookup(); } });
+  wordIn.oninput = () => d.word = wordIn.value;
+
+  const saveBtn = h('button', { class: 'btn primary grow', type: 'button', onclick: () => {
+    d.word = wordIn.value.trim(); d.def = defIn.value.trim();
+    if (!d.word) { status.textContent = 'Enter the word first.'; return; }
+    if (!d.def) { status.textContent = 'Add a short definition (tap a dictionary meaning or write one).'; return; }
+    const dup = S.words.find(x => x.id !== d.id && norm(x.word) === norm(d.word));
+    if (dup) { status.textContent = '“' + dup.word + '” is already in your list.'; return; }
+    if (existing) Object.assign(existing, d); else S.words.push(newWord(d));
+    save(); sheetRef.close(); toast(existing ? 'Saved' : 'Word added'); render();
+  } }, existing ? 'Save changes' : 'Add word');
+
+  const form = h('div', null,
+    h('div', { class: 'row' }, h('div', { class: 'grow' }, wordIn), h('button', { class: 'btn', type: 'button', onclick: doLookup }, 'Look up')),
+    status, meanings,
+    h('label', { class: 'lbl' }, 'Definition'), defIn,
+    h('div', { class: 'row', style: 'align-items:flex-start' }, h('div', { class: 'grow' }, h('label', { class: 'lbl' }, 'Part of speech'), posIn), h('div', { class: 'grow' }, h('label', { class: 'lbl' }, 'Pronunciation'), ipaIn)),
+    exChips, h('label', { class: 'lbl' }, 'Grammar pattern'), patIn, forms, colls, syns,
+    h('label', { class: 'lbl' }, 'My note'), noteIn,
+    existing && existing.reps > 0 ? h('p', { class: 'small muted' }, 'Level ' + existing.stage + ' of 7 · ' + existing.reps + ' reviews · ' + existing.lapses + ' lapses · next review ' + new Date(existing.due).toLocaleDateString()) : null,
+    h('div', { class: 'row', style: 'margin-top:18px' },
+      existing && h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete “' + existing.word + '”?')) { S.words = S.words.filter(x => x !== existing); save(); sheetRef.close(); render(); } } }, 'Delete'),
+      existing && existing.reps > 0 && h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Reset progress for “' + existing.word + '”?', 'Reset')) { Object.assign(existing, { stage: 0, reps: 0, lapses: 0, due: 0 }); save(); sheetRef.close(); render(); } } }, 'Reset progress'),
+      saveBtn));
+  Object.assign(sheetRef, openSheet(existing ? 'Edit word' : 'Add a word', form));
+  if (!existing) setTimeout(() => wordIn.focus(), 80);
+}
+
+// ===== views =====
+const UI = { tab: 'today', filter: 'all', q: '' };
+
+const ICON = {
+  today: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  words: '<svg viewBox="0 0 24 24"><path d="M5 4.5h10.5a3 3 0 0 1 3 3V19.5H8a3 3 0 0 1-3-3z"/><path d="M5 16.5a3 3 0 0 1 3-3h10.5"/></svg>',
+  grammar: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>'
+};
+
+function viewToday() {
+  const now = Date.now(), lg = S.log[ymd()] || { reviews: 0, correct: 0, newSeen: 0 };
+  const due = S.words.filter(isDue).length, fresh = S.words.filter(isNew).length;
+  const newToday = Math.min(fresh, Math.max(0, S.settings.newPerDay - lg.newSeen));
+  const todo = Math.min(due, S.settings.sessionSize) + newToday;
+  const hero = h('div', { class: 'card hero' });
+  if (!S.words.length) {
+    put(hero, h('div', { style: 'font-size:20px;font-weight:700' }, 'Start with the words you don’t know'),
+      h('p', null, 'Add words as you meet them. I’ll look up the meaning, examples and word family, then teach each one with different exercises, not just flashcards.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => openWordSheet() }, 'Add your first word'), h('button', { class: 'btn ghost', type: 'button', onclick: loadSamples }, 'Try 6 sample words')));
+  } else if (todo > 0) {
+    put(hero, h('div', { class: 'row sp' }, h('div', null, h('div', { class: 'big' }, todo), h('div', null, 'to study today · ' + due + ' review' + (due === 1 ? '' : 's') + ', ' + newToday + ' new')),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => startSession('main') }, 'Start')));
+  } else {
+    put(hero, h('div', { style: 'font-size:20px;font-weight:700' }, 'You’re caught up'),
+      h('p', null, fresh ? 'Daily new-word limit reached. Add more in Settings, or drill your weakest words.' : 'Nothing due. Add words you meet today, or drill your weakest ones.'),
+      S.words.some(w => w.reps > 0) && h('button', { class: 'btn ghost', type: 'button', onclick: () => startSession('practice') }, 'Practice weak words'));
+  }
+  const acc = lg.reviews ? Math.round(100 * lg.correct / lg.reviews) + '%' : '–';
+  const g = [['New', w => isNew(w), '#9aa0b4'], ['Learning', w => !isNew(w) && w.stage <= 2, '#f0a43a'], ['Familiar', w => w.stage >= 3 && w.stage <= 4, '#6366f1'], ['Mastered', w => isMastered(w), '#2fae6f']]
+    .map(([n, f, c]) => ({ n, c, k: S.words.filter(w => (n === 'New' ? isNew(w) : !isNew(w) && f(w))).length }));
+  const tomorrow = S.words.filter(w => w.reps > 0 && w.due > now && w.due < startOfToday() + 2 * DAY).length;
+  return h('div', null, h('h1', null, 'Today'), h('p', { class: 'sub' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
+    hero,
+    h('div', { class: 'stats' }, [[streak(), 'day streak'], [lg.reviews, 'answers today'], [acc, 'accuracy'], [S.words.length, 'words']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
+    S.words.length ? h('div', { class: 'card' }, h('b', null, 'Your learning ladder'),
+      h('div', { class: 'ladder' }, g.map(x => h('i', { style: 'width:' + (100 * x.k / S.words.length) + '%;background:' + x.c }))),
+      h('div', { class: 'legend' }, g.map(x => h('span', { style: '--c:' + x.c }, x.n + ' ' + x.k))),
+      tomorrow ? h('p', { class: 'small muted', style: 'margin-bottom:0' }, tomorrow + ' review' + (tomorrow > 1 ? 's' : '') + ' scheduled for tomorrow.') : null) : null);
+}
+
+function viewWords() {
+  const q = norm(UI.q), now = Date.now();
+  const filters = [['all', 'All'], ['due', 'Due'], ['new', 'New'], ['learning', 'Learning'], ['mastered', 'Mastered']];
+  const match = w => UI.filter === 'all' || (UI.filter === 'due' && isDue(w)) || (UI.filter === 'new' && isNew(w)) || (UI.filter === 'learning' && !isNew(w) && !isMastered(w)) || (UI.filter === 'mastered' && isMastered(w));
+  const list = S.words.filter(w => match(w) && (!q || norm(w.word + ' ' + w.def).includes(q))).sort((a, b) => b.added - a.added);
+  const search = h('input', { class: 'inp', type: 'search', placeholder: 'Search ' + S.words.length + ' words', value: UI.q, oninput: e => { UI.q = e.target.value; const pos = e.target.selectionStart; render(); const el = $('#wsearch'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, id: 'wsearch' });
+  return h('div', null, h('h1', null, 'Words'), h('p', { class: 'sub' }, 'Everything you’re learning'),
+    search, h('div', { class: 'chips', style: 'margin:10px 0' }, filters.map(([k, l]) => h('span', { class: 'chip' + (UI.filter === k ? ' on' : ''), onclick: () => { UI.filter = k; render(); } }, l))),
+    list.length ? h('div', { class: 'card', style: 'padding:4px 12px' }, list.map(w => h('div', { class: 'wrow', onclick: () => openWordSheet(w) },
+      h('div', { class: 'grow' }, h('div', null, h('span', { class: 'w' }, w.word), w.pos && h('span', { class: 'pos' }, w.pos)), h('div', { class: 'd' }, w.def)),
+      isDue(w) ? h('span', { class: 'tag due' }, 'due') : isNew(w) ? h('span', { class: 'tag' }, 'new') : null,
+      h('div', { class: 'dots', title: 'Level ' + w.stage }, [1, 2, 3, 4, 5, 6, 7].map(i => h('i', { class: i <= w.stage ? 'f' : '' })))))) :
+      h('div', { class: 'empty' }, S.words.length ? 'No words match.' : 'No words yet. Tap + to add the first one.'));
+}
+
+function viewMore() {
+  const st = S.settings;
+  const stepper = (key, min, max) => { const v = h('b', null, st[key]); return h('div', { class: 'step' }, h('button', { type: 'button', onclick: () => { st[key] = Math.max(min, st[key] - 1); save(); v.textContent = st[key]; } }, '−'), v, h('button', { type: 'button', onclick: () => { st[key] = Math.min(max, st[key] + 1); save(); v.textContent = st[key]; } }, '+')); };
+  const voiceSel = h('select', { class: 'inp', style: 'width:auto;max-width:210px', onchange: e => { st.voice = e.target.value; save(); say('Pronunciation test'); } }, h('option', { value: '' }, 'Automatic'), VOICES.map(v => h('option', { value: v.name, selected: v.name === st.voice }, v.name + ' (' + v.lang + ')')));
+  const rate = h('input', { type: 'range', min: 0.6, max: 1.2, step: 0.05, value: st.rate, oninput: e => { st.rate = +e.target.value; save(); } });
+  const auto = h('input', { type: 'checkbox', checked: st.autoSpeak ? true : null, onchange: e => { st.autoSpeak = e.target.checked; save(); } });
+  const exportTxt = h('textarea', { class: 'inp', rows: 4, placeholder: 'Paste a backup here to import it' });
+  return h('div', null, h('h1', null, 'Settings'), h('p', { class: 'sub' }, 'Tune how you study'),
+    h('div', { class: 'card' },
+      h('div', { class: 'sw' }, h('span', null, 'New words per day'), stepper('newPerDay', 0, 30)),
+      h('div', { class: 'sw' }, h('span', null, 'Max reviews per session'), stepper('sessionSize', 5, 60)),
+      h('div', { class: 'sw' }, h('span', null, 'Play word after each answer'), auto),
+      TTS && h('div', { class: 'sw' }, h('span', null, 'Voice'), voiceSel),
+      TTS && h('div', { class: 'sw' }, h('span', null, 'Speech speed'), rate)),
+    h('h2', null, 'Backup'),
+    h('div', { class: 'card' }, h('p', { class: 'small muted', style: 'margin-top:0' }, 'Your words live on this device. Export a backup from time to time, especially before changing phones.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: exportData }, 'Export backup'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { const t = JSON.stringify(S); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Backup copied'), () => { exportTxt.value = t; toast('Copy it from the box below'); }); } }, 'Copy backup')),
+      h('label', { class: 'lbl' }, 'Import'), exportTxt,
+      h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: () => importData(exportTxt.value) }, 'Import from text'),
+        h('label', { class: 'btn' }, 'Choose file', h('input', { type: 'file', accept: '.json,application/json', style: 'display:none', onchange: async e => { const f = e.target.files[0]; if (f) importData(await f.text()); } })))),
+    h('h2', null, 'Install on iPhone / iPad'),
+    h('div', { class: 'card small' }, 'Open this page in Safari, tap the Share button, choose “Add to Home Screen”. It then opens full-screen like an app and works offline (only dictionary lookup needs internet).'),
+    h('h2', null, 'Danger zone'),
+    h('div', { class: 'card' }, h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Erase all words and progress on this device?', 'Erase')) { S = defaults(); save(); render(); } } }, 'Erase everything')));
+}
+function exportData() {
+  const text = JSON.stringify(S, null, 1);
+  try { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: 'lexi-backup-' + ymd() + '.json' }); document.body.append(a); a.click(); a.remove(); toast('Backup saved'); } catch (e) { toast('Use “Copy backup” instead'); }
+}
+function importData(text) {
+  try {
+    const j = JSON.parse(text); if (!j || !Array.isArray(j.words)) throw 0;
+    const d = defaults(); S = Object.assign(d, j, { settings: Object.assign(d.settings, j.settings) }); save(); toast('Imported ' + S.words.length + ' words'); render();
+  } catch (e) { toast('That doesn’t look like a Lexi backup'); }
+}
+
+function loadSamples() {
+  SAMPLES.forEach(s => { if (!S.words.some(w => norm(w.word) === norm(s.word))) S.words.push(newWord(s)); });
+  save(); toast('Sample words added'); render();
+}
+
+// ===== grammar =====
+function viewGrammar() {
+  return h('div', null, h('h1', null, 'Grammar'), h('p', { class: 'sub' }, 'Short lessons with quick practice'),
+    GRAMMAR.map(l => {
+      const g = S.grammar[l.id];
+      return h('div', { class: 'card', style: 'cursor:pointer', onclick: () => openLesson(l) },
+        h('div', { class: 'row sp' }, h('div', null, h('b', null, l.title), h('div', { class: 'small muted' }, l.level + ' · ' + l.ex.length + ' questions')), g ? h('span', { class: 'tag' }, 'best ' + g.best + '%') : h('span', { class: 'muted' }, '›')));
+    }));
+}
+function openLesson(l) {
+  const F = frame({ title: l.title, onClose: () => { F.close(); render(); } });
+  put(F.body, h('div', { class: 'lesson' }, h('div', { class: 'kicker' }, 'Rules'), h('ul', null, l.rules.map(r => h('li', null, r))),
+    h('div', { class: 'kicker' }, 'Examples'), h('ul', null, l.examples.map(r => h('li', null, r)))));
+  put(F.foot, h('button', { class: 'btn primary wide', type: 'button', onclick: () => runQuiz(F, l, l.ex) }, 'Practice (' + l.ex.length + ' questions)'));
+}
+function runQuiz(F, l, items, record = true) {
+  const queue = items.slice(), total = items.length; let correct = 0, idx = 0; const wrong = [];
+  const sentence = q => { const [a, b] = q.split('___'); return h('div', { class: 'prompt' }, a, h('span', { class: 'blank' }, '     '), b || ''); };
+  function next() {
+    F.foot.replaceChildren(); F.body.replaceChildren(); F.progress(idx / total);
+    const it = queue.shift(); if (!it) return done();
+    const sub = r => {
+      idx++; if (r.ok) correct++; else wrong.push(it);
+      F.progress(idx / total);
+      const b = $('.blank', F.body); if (b) { b.textContent = it.type === 'type' ? it.a[0] : it.opts[it.a]; b.classList.add('filled'); }
+      put(F.body, h('div', { class: 'fb ' + (r.ok ? 'good' : 'bad') }, h('b', null, r.ok ? 'Correct' : 'Not quite'), !r.ok && h('div', null, 'Answer: ', h('b', null, it.type === 'type' ? it.a[0] : it.opts[it.a])), h('div', null, it.why)));
+      const btn = h('button', { class: 'btn primary wide', type: 'button', onclick: next }, queue.length ? 'Continue' : 'See result');
+      F.foot.replaceChildren(btn); setTimeout(() => { try { btn.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 60);
+    };
+    if (it.type === 'type') put(F.body, buildTyped({ kicker: l.title, prompt: sentence(it.q), placeholder: 'Type the missing word', check: v => ({ ok: it.a.some(x => norm(x) === norm(v)) }), onSubmit: sub }));
+    else put(F.body, buildMcq({ kicker: l.title, prompt: sentence(it.q), options: it.opts, correct: it.a, onSubmit: sub }));
+  }
+  function done() {
+    const pct = Math.round(100 * correct / total), g = S.grammar[l.id] || { best: 0, attempts: 0 };
+    if (record) { S.grammar[l.id] = { best: Math.max(g.best, pct), attempts: g.attempts + 1, last: Date.now() }; save(); }
+    F.progress(1);
+    put(F.body, h('h1', null, correct + ' / ' + total), h('p', { class: 'sub' }, pct >= 80 ? 'Solid. Come back in a few days to keep it fresh.' : 'Worth another pass — read the rules, then retry the ones you missed.'),
+      wrong.length && h('div', { class: 'card' }, h('b', null, 'Review'), h('ul', null, wrong.map(w => h('li', null, w.q.replace('___', '“' + (w.type === 'type' ? w.a[0] : w.opts[w.a]) + '”'))))));
+    put(F.foot, h('div', { class: 'row' }, wrong.length ? h('button', { class: 'btn', type: 'button', onclick: () => runQuiz(F, l, wrong, false) }, 'Retry mistakes') : null, h('button', { class: 'btn primary', type: 'button', onclick: () => { F.close(); render(); } }, 'Done')));
+  }
+  next();
+}
+
+// ===== shell =====
+function render() {
+  const app = $('#app');
+  const tabs = [['today', 'Today'], ['words', 'Words'], ['grammar', 'Grammar'], ['more', 'Settings']];
+  const view = { today: viewToday, words: viewWords, grammar: viewGrammar, more: viewMore }[UI.tab]();
+  const keep = document.activeElement && document.activeElement.id === 'wsearch';
+  app.replaceChildren(view);
+  document.querySelectorAll('.tabbar,.fab').forEach(n => n.remove());
+  const bar = h('nav', { class: 'tabbar' }, tabs.map(([k, l]) => { const b = h('button', { type: 'button', class: UI.tab === k ? 'on' : '', onclick: () => { UI.tab = k; render(); window.scrollTo(0, 0); } }, l); b.insertAdjacentHTML('afterbegin', ICON[k === 'more' ? 'more' : k]); return b; }));
+  document.body.append(bar);
+  if (UI.tab !== 'more') document.body.append(h('button', { class: 'fab', type: 'button', 'aria-label': 'Add word', onclick: () => openWordSheet() }, '+'));
+  void keep;
+}
+
+// ===== grammar lessons =====
+const GRAMMAR = [
+  { id: 'pp', title: 'Present perfect vs past simple', level: 'B1',
+    rules: ['Past simple: the time is finished or stated (yesterday, in 2019, last week, ago).', 'Present perfect (have/has + past participle): a link to now, unfinished time (today, this week), life experience (ever, never), just / already / yet, for / since.', 'With “when” and a finished time → past simple, never present perfect.'],
+    examples: ['I joined this company in 2019. (finished time)', 'I have worked here since 2019. (still true now)', 'Have you ever done a security audit? (experience)'],
+    ex: [
+      { q: 'I ___ this company in 2019.', opts: ['joined', 'have joined'], a: 0, why: 'A finished time (in 2019) needs the past simple.' },
+      { q: 'She ___ in Vienna since March.', opts: ['lives', 'has lived', 'lived'], a: 1, why: '“Since” links a past start to now → present perfect.' },
+      { q: 'We ___ the report yesterday.', opts: ['finished', 'have finished'], a: 0, why: '“Yesterday” is finished time → past simple.' },
+      { q: 'I ___ three emails this morning, and it is still only 10 o’clock.', opts: ['wrote', 'have written'], a: 1, why: 'This morning is not over yet → present perfect.' },
+      { q: 'When ___ to Bratislava?', opts: ['did you move', 'have you moved'], a: 0, why: '“When” asks about a finished moment → past simple.' }] },
+  { id: 'art', title: 'Articles: a / an / the / no article', level: 'B1',
+    rules: ['a / an: one of many, or first mention (a = consonant sound, an = vowel sound).', 'the: specific or already known, unique things, superlatives.', 'No article: plural or uncountable things in general, meals, most names, languages.'],
+    examples: ['I saw a film. The film was excellent.', 'He is an engineer. (vowel sound)', 'She gave me useful advice. (uncountable, no article)'],
+    ex: [
+      { q: 'She gave me ___ useful advice.', opts: ['a', 'an', 'no article'], a: 2, why: '“Advice” is uncountable, so no a/an.' },
+      { q: 'He is ___ engineer at a bank.', opts: ['a', 'an', 'the'], a: 1, why: '“Engineer” starts with a vowel sound → an.' },
+      { q: 'We saw a film and a documentary. ___ film was better.', opts: ['A', 'The', 'No article'], a: 1, why: 'The film is now specific (already mentioned) → the.' },
+      { q: 'I usually have ___ breakfast at seven.', opts: ['a', 'the', 'no article'], a: 2, why: 'Meals normally take no article.' },
+      { q: 'It was ___ best decision I have ever made.', opts: ['a', 'the', 'no article'], a: 1, why: 'Superlatives take “the”.' }] },
+  { id: 'cnt', title: 'Countable vs uncountable', level: 'B1',
+    rules: ['Countable: many, few, fewer, a number of. Uncountable: much, little, less, an amount of.', 'Uncountable in English (no plural, no a/an): information, advice, news, equipment, furniture, research, software, luggage.', 'Uncountable nouns take a singular verb: The news is good.'],
+    examples: ['How many people came? / How much time do we have?', 'We need more information.', 'There are fewer mistakes, so there is less work.'],
+    ex: [
+      { q: 'How ___ people attended the meeting?', opts: ['many', 'much'], a: 0, why: '“People” is countable → many.' },
+      { q: 'Can you give me some ___ about the project?', opts: ['informations', 'information', 'an information'], a: 1, why: '“Information” is uncountable.' },
+      { q: 'There are ___ mistakes in this report than in the last one.', opts: ['fewer', 'less'], a: 0, why: 'Mistakes are countable → fewer.' },
+      { q: 'The news ___ good today.', opts: ['is', 'are'], a: 0, why: '“News” is uncountable → singular verb.' },
+      { q: 'We need new ___ for the office.', opts: ['equipment', 'equipments', 'an equipment'], a: 0, why: '“Equipment” is uncountable.' }] },
+  { id: 'prep', title: 'Prepositions after verbs and adjectives', level: 'B1–B2',
+    rules: ['Many words need a fixed preposition: responsible FOR, depend ON, good AT, aware OF, similar TO, interested IN, different FROM, afraid OF, consist OF, apologise FOR.', 'After a preposition use a noun or -ing form: good at explaining, responsible for monitoring.', 'Learn the pattern together with the word and write it in the word’s “Grammar pattern” field.'],
+    examples: ['She is responsible for the budget.', 'It depends on the context.', 'I’m interested in learning more.'],
+    ex: [
+      { type: 'type', q: 'Our team is responsible ___ monitoring the logs.', a: ['for'], why: 'responsible FOR + -ing.' },
+      { type: 'type', q: 'It depends ___ the budget.', a: ['on'], why: 'depend ON.' },
+      { type: 'type', q: 'She is very good ___ explaining complex ideas.', a: ['at'], why: 'good AT + -ing.' },
+      { type: 'type', q: 'I’m not aware ___ any such policy.', a: ['of'], why: 'aware OF.' },
+      { type: 'type', q: 'This approach is quite similar ___ the old one.', a: ['to'], why: 'similar TO.' }] },
+  { id: 'cond', title: 'Conditionals (0, 1, 2, 3)', level: 'B1–B2',
+    rules: ['Zero: if + present, present — general truths.', 'First: if + present, will + verb — real, likely future.', 'Second: if + past, would + verb — unreal or unlikely now.', 'Third: if + past perfect, would have + past participle — unreal past.'],
+    examples: ['If you heat ice, it melts.', 'If it rains, we will move online.', 'If I had more time, I would learn Italian.', 'If she had asked, we would have helped.'],
+    ex: [
+      { q: 'If you heat ice, it ___.', opts: ['melts', 'will melt', 'would melt'], a: 0, why: 'A general truth → zero conditional (present, present).' },
+      { q: 'If it rains tomorrow, we ___ the meeting online.', opts: ['will hold', 'would hold', 'held'], a: 0, why: 'A real future possibility → first conditional.' },
+      { q: 'If I ___ more time, I would learn another language.', opts: ['had', 'have', 'would have'], a: 0, why: 'Unreal present → if + past simple.' },
+      { q: 'If she had studied harder, she ___ the exam.', opts: ['would pass', 'would have passed', 'will pass'], a: 1, why: 'Unreal past → would have + past participle.' },
+      { q: 'I would tell you if I ___ the answer.', opts: ['knew', 'know', 'will know'], a: 0, why: 'Second conditional: if + past simple.' }] },
+  { id: 'mod', title: 'Modal verbs', level: 'B1–B2',
+    rules: ['must / have to: necessity; mustn’t = forbidden; don’t have to = not necessary.', 'should: advice; should have + past participle: regret or criticism about the past.', 'must / might / can’t be: deduction about now; must have / might have / can’t have + past participle: deduction about the past.'],
+    examples: ['You mustn’t share your password.', 'We don’t have to hurry.', 'He might have forgotten.'],
+    ex: [
+      { q: 'She has been working for 14 hours. She ___ be exhausted.', opts: ['must', 'can’t', 'needn’t'], a: 0, why: 'Strong logical deduction → must.' },
+      { q: 'You ___ tell anyone your password. It is a rule.', opts: ['mustn’t', 'don’t have to', 'might not'], a: 0, why: 'mustn’t = it is forbidden.' },
+      { q: 'We have plenty of time. We ___ hurry.', opts: ['mustn’t', 'don’t have to', 'can’t'], a: 1, why: 'don’t have to = not necessary.' },
+      { q: 'I failed the test. I ___ studied more.', opts: ['should have', 'must have', 'might'], a: 0, why: 'Regret about the past → should have + past participle.' },
+      { q: 'He didn’t answer the phone. He ___ been sleeping.', opts: ['might have', 'should have', 'needn’t have'], a: 0, why: 'A possible explanation about the past → might have.' }] },
+  { id: 'rel', title: 'Relative clauses', level: 'B1–B2',
+    rules: ['who = people, which = things, that = people or things (defining clauses only), whose = possession, where = places.', 'Defining clause (no commas) identifies which one. Non-defining clause (commas) adds extra information and cannot use “that”.'],
+    examples: ['The analyst who found the bug is on my team.', 'My manager, who lives in Brno, is visiting.', 'She works for a company whose headquarters is in Vienna.'],
+    ex: [
+      { q: 'The analyst ___ found the bug is on my team.', opts: ['who', 'which', 'whose'], a: 0, why: 'A person as the subject → who.' },
+      { q: 'This is the tool ___ we use for monitoring.', opts: ['who', 'which', 'whose'], a: 1, why: 'A thing → which (or that).' },
+      { q: 'She works for a company ___ headquarters is in Vienna.', opts: ['who', 'which', 'whose'], a: 2, why: 'Possession → whose.' },
+      { q: 'My manager, ___ lives in Brno, is visiting us.', opts: ['who', 'that', 'which'], a: 0, why: 'Non-defining clause about a person → who (not that).' },
+      { q: 'That’s the café ___ we first met.', opts: ['where', 'which', 'who'], a: 0, why: 'A place → where.' }] },
+  { id: 'pas', title: 'Passive voice', level: 'B1–B2',
+    rules: ['Form: be + past participle. Change “be” for the tense: is done, was done, has been done, will be done, is being done.', 'Use the passive when the doer is unknown, obvious or unimportant, or when the thing affected is the topic.'],
+    examples: ['The servers are backed up every night.', 'The vulnerability was discovered last week.', 'Our systems are being upgraded.'],
+    ex: [
+      { q: 'The servers ___ every night.', opts: ['are backed up', 'back up', 'are backing up'], a: 0, why: 'Present simple passive: are + past participle.' },
+      { q: 'The vulnerability ___ last week.', opts: ['was discovered', 'discovered', 'has discovered'], a: 0, why: 'Past simple passive: was + past participle.' },
+      { q: 'The report ___ by Friday.', opts: ['will be finished', 'will finish', 'is finish'], a: 0, why: 'Future passive: will be + past participle.' },
+      { q: 'Our systems ___ at the moment.', opts: ['are being upgraded', 'are upgraded', 'upgrade'], a: 0, why: 'Present continuous passive: are being + past participle.' },
+      { q: 'The password ___ been changed.', opts: ['has', 'have', 'is'], a: 0, why: 'Present perfect passive: has been + past participle.' }] }
+];
+
+// ===== sample words =====
+const SAMPLES = [
+  { word: 'mitigate', pos: 'verb', ipa: '/ˈmɪtɪɡeɪt/', def: 'to make something less harmful, serious or severe', examples: ['We need to mitigate the risk before the launch.', 'Good planning can mitigate the effects of delays.'], forms: ['mitigation', 'mitigating'], colls: ['mitigate the risk', 'mitigate the impact'], syns: ['reduce', 'lessen'], pattern: 'mitigate + risk / impact / effect' },
+  { word: 'reluctant', pos: 'adjective', ipa: '/rɪˈlʌktənt/', def: 'unwilling and hesitant to do something', examples: ['She was reluctant to share her password.', 'He gave a reluctant nod.'], forms: ['reluctance', 'reluctantly'], colls: ['reluctant to admit', 'reluctant to help'], syns: ['unwilling', 'hesitant'], pattern: 'reluctant + to + verb' },
+  { word: 'ubiquitous', pos: 'adjective', ipa: '/juːˈbɪkwɪtəs/', def: 'seeming to be everywhere at the same time', examples: ['Smartphones have become ubiquitous in modern life.', 'Surveillance cameras are now ubiquitous in cities.'], forms: ['ubiquity'], colls: ['ubiquitous presence'], syns: ['widespread', 'omnipresent'], pattern: '' },
+  { word: 'scrutiny', pos: 'noun', ipa: '/ˈskruːtəni/', def: 'careful and detailed examination of something', examples: ['The proposal came under close scrutiny.', 'Public figures face constant scrutiny.'], forms: ['scrutinize', 'scrutinise'], colls: ['under scrutiny', 'close scrutiny'], syns: ['inspection', 'examination'], pattern: 'under + scrutiny' },
+  { word: 'consistent', pos: 'adjective', ipa: '/kənˈsɪstənt/', def: 'always behaving or happening in the same way; not changing', examples: ['Her results have been consistent over the years.', 'The data is consistent with our earlier findings.'], forms: ['consistency', 'consistently', 'inconsistent'], colls: ['consistent with', 'consistent results'], syns: ['steady', 'reliable'], pattern: 'consistent WITH sth' },
+  { word: 'deplete', pos: 'verb', ipa: '/dɪˈpliːt/', def: 'to reduce something so that there is not enough left', examples: ['Heavy use will deplete the battery quickly.', 'The long drought depleted the water supply.'], forms: ['depletion', 'depleted'], colls: ['deplete resources', 'depleted supplies'], syns: ['use up', 'drain'], pattern: '' }
+];
+
+// ===== init =====
+render();
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { /* offline cache is optional */ });
+
+</script>
+</body>
+</html>

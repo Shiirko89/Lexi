@@ -1,0 +1,29 @@
+{
+ "name": "Lexi \u2014 vocabulary trainer",
+ "short_name": "Lexi",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#f4f4f7",
+ "theme_color": "#4338ca",
+ "description": "Learn vocabulary with spaced repetition, context, listening and grammar practice.",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
