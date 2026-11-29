@@ -131,6 +131,14 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .chip.long{border-radius:12px;text-align:left;line-height:1.35}
 .chips{max-width:100%}
 
+.card.pickable{padding:10px 12px;margin:6px 0;cursor:pointer}
+.card.pickable.sel{border-color:var(--accent);background:var(--accent-soft)}
+.card.pickable.sel .pill{background:var(--accent);color:var(--on)}
+.small.err{color:var(--bad);font-weight:600}
+.inp.bad{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad-bg)}
+.savebar{position:sticky;bottom:calc(env(safe-area-inset-bottom) * -1 - 16px);display:flex;gap:10px;align-items:center;margin-top:18px;padding:12px 0 calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(to bottom,transparent,var(--bg) 22%)}
+.savebar .btn{min-height:48px}
+
 </style>
 </head>
 <body>
@@ -661,19 +669,27 @@ function openWordSheet(existing) {
   const ipaIn = h('input', { class: 'inp', placeholder: 'Pronunciation', value: d.ipa });
   const patIn = h('input', { class: 'inp', placeholder: 'e.g. depend ON sth · suggest + -ing', value: d.pattern });
   const noteIn = h('textarea', { class: 'inp', rows: 2, placeholder: 'Where you met it, a memory trick…', value: d.note });
-  defIn.oninput = () => d.def = defIn.value; posIn.oninput = () => d.pos = posIn.value; ipaIn.oninput = () => d.ipa = ipaIn.value;
+  defIn.oninput = () => { d.def = defIn.value; clearErr(); }; posIn.oninput = () => d.pos = posIn.value; ipaIn.oninput = () => d.ipa = ipaIn.value;
   patIn.oninput = () => d.pattern = patIn.value; noteIn.oninput = () => d.note = noteIn.value;
   const exBox = h('div'), exChips = chipField('Example sentences', d.examples, () => (lu ? lu.meanings.map(m => m.ex).filter(Boolean) : []), 'Add a sentence you met or wrote', true);
   const forms = chipField('Word family (other forms)', d.forms, () => (lu ? lu.forms : []), 'e.g. decision, decisive');
   const colls = chipField('Common phrases / collocations', d.colls, () => (lu ? lu.colls : []), 'e.g. make a decision');
   const syns = chipField('Similar words', d.syns, () => (lu ? lu.syns : []), 'synonyms');
 
+  function pick(m) {
+    d.def = m.def; d.pos = m.pos || d.pos; defIn.value = d.def; posIn.value = d.pos;
+    clearErr();
+    if (m.ex && !d.examples.includes(m.ex)) { d.examples.push(m.ex); exChips.redraw(); }
+    drawMeanings();
+  }
   function drawMeanings() {
     meanings.replaceChildren();
     if (!lu || !lu.meanings.length) return;
-    put(meanings, h('div', { class: 'sugg-title' }, 'Dictionary meanings — tap one to use it'),
-      lu.meanings.map(m => h('div', { class: 'card', style: 'padding:10px 12px;margin:6px 0;cursor:pointer', onclick: () => { d.def = m.def; d.pos = m.pos || d.pos; defIn.value = d.def; posIn.value = d.pos; if (m.ex && !d.examples.includes(m.ex)) { d.examples.push(m.ex); exChips.redraw(); } } }, h('span', { class: 'pill' }, m.pos || '—'), ' ', m.def)));
+    put(meanings, h('div', { class: 'sugg-title' }, lu.meanings.length > 1 ? 'Dictionary meanings — tap another one to use it instead' : 'Dictionary meaning'),
+      lu.meanings.map(m => h('div', { class: 'card pickable' + (norm(m.def) === norm(d.def) ? ' sel' : ''), onclick: () => pick(m) },
+        h('span', { class: 'pill' }, m.pos || '—'), ' ', m.def)));
   }
+
   async function doLookup() {
     const v = wordIn.value.trim(); if (!v) return;
     d.word = v; status.replaceChildren(h('span', { class: 'spin' }), ' Looking up…');
@@ -682,18 +698,24 @@ function openWordSheet(existing) {
     else if (!lu.found) status.textContent = 'No dictionary entry found — you can still add it yourself.';
     else status.textContent = 'Found it. Pick a meaning and tick what you want to keep.';
     if (lu.ipa && !d.ipa) { d.ipa = lu.ipa; ipaIn.value = d.ipa; }
-    if (lu.meanings.length === 1 && !d.def) { d.def = lu.meanings[0].def; d.pos = lu.meanings[0].pos; defIn.value = d.def; posIn.value = d.pos; }
+    if (lu.meanings.length && !d.def) pick(lu.meanings[0]);
     drawMeanings(); exChips.redraw(); forms.redraw(); colls.redraw(); syns.redraw();
   }
   wordIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doLookup(); } });
   wordIn.oninput = () => d.word = wordIn.value;
 
+  const clearErr = () => { status.classList.remove('err'); defIn.classList.remove('bad'); wordIn.classList.remove('bad'); };
+  const fail = (msg, el) => {
+    status.textContent = msg; status.classList.add('err'); el.classList.add('bad'); toast(msg);
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 250);
+  };
   const saveBtn = h('button', { class: 'btn primary grow', type: 'button', onclick: () => {
-    d.word = wordIn.value.trim(); d.def = defIn.value.trim();
-    if (!d.word) { status.textContent = 'Enter the word first.'; return; }
-    if (!d.def) { status.textContent = 'Add a short definition (tap a dictionary meaning or write one).'; return; }
+    d.word = wordIn.value.trim(); d.def = defIn.value.trim(); clearErr();
+    if (!d.word) { fail('Enter the word first.', wordIn); return; }
+    if (!d.def) { fail('Add a short definition — tap a dictionary meaning or write your own.', defIn); return; }
     const dup = S.words.find(x => x.id !== d.id && norm(x.word) === norm(d.word));
-    if (dup) { status.textContent = '“' + dup.word + '” is already in your list.'; return; }
+    if (dup) { fail('“' + dup.word + '” is already in your list.', wordIn); return; }
     if (existing) Object.assign(existing, d); else S.words.push(newWord(d));
     save(); sheetRef.close(); toast(existing ? 'Saved' : 'Word added'); render();
   } }, existing ? 'Save changes' : 'Add word');
@@ -706,7 +728,7 @@ function openWordSheet(existing) {
     exChips, h('label', { class: 'lbl' }, 'Grammar pattern'), patIn, forms, colls, syns,
     h('label', { class: 'lbl' }, 'My note'), noteIn,
     existing && existing.reps > 0 ? h('p', { class: 'small muted' }, 'Level ' + existing.stage + ' of 7 · ' + existing.reps + ' reviews · ' + existing.lapses + ' lapses · next review ' + new Date(existing.due).toLocaleDateString()) : null,
-    h('div', { class: 'row', style: 'margin-top:18px' },
+    h('div', { class: 'savebar' },
       existing && h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete “' + existing.word + '”?')) { S.words = S.words.filter(x => x !== existing); save(); sheetRef.close(); render(); } } }, 'Delete'),
       existing && existing.reps > 0 && h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Reset progress for “' + existing.word + '”?', 'Reset')) { Object.assign(existing, { stage: 0, reps: 0, lapses: 0, due: 0 }); save(); sheetRef.close(); render(); } } }, 'Reset progress'),
       saveBtn));
