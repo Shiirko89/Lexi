@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-11-29 18:42';
+const BUILD = '2026-12-01 20:23';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -740,10 +740,12 @@ function buildQueue(mode) {
   let items = [];
   if (mode === 'practice') {
     let pool = WORDS().filter(w => w.reps > 0).sort((a, b) => (a.stage - b.stage) || (b.lapses - a.lapses));
-    if (!pool.length) pool = shuffle(WORDS());                       // nothing studied yet: test the new words
-    items = pool.slice(0, 10).map(w => ({ w, kind: 'practice', need: 1, intro: w.reps === 0 }));
+    if (!pool.length) pool = WORDS();                                // nothing studied yet: test the new words
+    items = shuffle(pool.slice(0, 10)).map(w => ({ w, kind: 'practice', need: 1, intro: w.reps === 0 }));
   } else {
-    const due = WORDS().filter(isDue).sort((a, b) => a.due - b.due).slice(0, cap);
+    // Pick the most overdue first, then shuffle: otherwise words added together are always
+    // asked together, in the same order, and you learn the sequence instead of the words.
+    const due = shuffle(WORDS().filter(isDue).sort((a, b) => a.due - b.due).slice(0, cap));
     const left = Math.max(0, S.settings.newPerDay - logToday().newSeen);
     const fresh = WORDS().filter(isNew).sort((a, b) => a.added - b.added).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
     items = [...due.map(w => ({ w, kind: 'review', need: 1 })), ...fresh.map(w => ({ w, kind: 'new', need: 2 }))];
