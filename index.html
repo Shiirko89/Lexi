@@ -144,7 +144,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-12-01 20:23';
+const BUILD = '2026-12-01 23:01';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -1069,11 +1069,19 @@ function loadSamples() {
 
 // ===== grammar =====
 function viewGrammar() {
+  const levels = ['A2', 'B1', 'B1–B2', 'C1'];
+  const card = l => {
+    const g = S.grammar[l.id];
+    return h('div', { class: 'card', style: 'cursor:pointer', onclick: () => openLesson(l) },
+      h('div', { class: 'row sp' }, h('div', null, h('b', null, l.title), h('div', { class: 'small muted' }, l.ex.length + ' questions')),
+        g ? h('span', { class: 'tag' }, 'best ' + g.best + '%') : h('span', { class: 'muted' }, '›')));
+  };
   return h('div', null, h('h1', null, 'Grammar'), h('p', { class: 'sub' }, 'Short lessons with quick practice'),
-    GRAMMAR.map(l => {
-      const g = S.grammar[l.id];
-      return h('div', { class: 'card', style: 'cursor:pointer', onclick: () => openLesson(l) },
-        h('div', { class: 'row sp' }, h('div', null, h('b', null, l.title), h('div', { class: 'small muted' }, l.level + ' · ' + l.ex.length + ' questions')), g ? h('span', { class: 'tag' }, 'best ' + g.best + '%') : h('span', { class: 'muted' }, '›')));
+    levels.map(lv => {
+      const ls = GRAMMAR.filter(l => l.level === lv);
+      if (!ls.length) return null;
+      const done = ls.filter(l => S.grammar[l.id] && S.grammar[l.id].best >= 80).length;
+      return [h('h2', null, lv + ' · ' + done + ' / ' + ls.length + ' done'), ls.map(card)];
     }));
 }
 function openLesson(l) {
@@ -1126,6 +1134,55 @@ function render() {
 
 // ===== grammar lessons =====
 const GRAMMAR = [
+  { id: 'psc', title: 'Present simple vs present continuous', level: 'A2',
+    rules: ['Present simple: habits, routines and facts (every day, usually, often, never).', 'Present continuous (am/is/are + -ing): things happening now or around now (now, at the moment, this week).', 'State verbs (know, like, want, need, believe, understand) are not normally used in the continuous.'],
+    examples: ['She works in a bank. (routine)', 'She is working from home this week. (temporary)', 'I know the answer. (not: I am knowing)'],
+    ex: [
+      { q: 'Water ___ at 100 °C.', opts: ['boils', 'is boiling'], a: 0, why: 'A scientific fact → present simple.' },
+      { q: 'Listen! Someone ___ at the door.', opts: ['knocks', 'is knocking'], a: 1, why: '“Listen!” — it is happening now → present continuous.' },
+      { q: 'I ___ what you mean.', opts: ['understand', 'am understanding'], a: 0, why: '“Understand” is a state verb → present simple.' },
+      { q: 'He usually takes the bus, but today he ___ his bike.', opts: ['rides', 'is riding'], a: 1, why: '“Today” is temporary, different from the routine → present continuous.' },
+      { q: 'How often ___ you go to the gym?', opts: ['do', 'are'], a: 0, why: 'A question about a habit → do + base verb.' },
+      { q: 'Look! It ___.', opts: ['snows', 'is snowing'], a: 1, why: '“Look!” — happening right now → present continuous.' }] },
+  { id: 'pst', title: 'Past simple', level: 'A2',
+    rules: ['Use it for finished actions at a finished time (yesterday, last week, in 2020, two days ago).', 'Regular verbs add -ed (work → worked, stop → stopped). Many common verbs are irregular (go → went, see → saw, buy → bought).', 'Questions and negatives use did + base form: Did you go? I didn’t go. (not: didn’t went)'],
+    examples: ['We visited Vienna last summer.', 'She bought a new phone yesterday.', 'Did you see the match? — No, I didn’t.'],
+    ex: [
+      { q: 'I ___ to Prague last weekend.', opts: ['go', 'went', 'gone'], a: 1, why: 'Finished time (last weekend) → past simple; go is irregular: went.' },
+      { q: 'She didn’t ___ my email.', opts: ['read', 'reads', 'readed'], a: 0, why: 'After didn’t, use the base form.' },
+      { q: '___ you enjoy the concert?', opts: ['Did', 'Do', 'Were'], a: 0, why: 'Past simple question: Did + subject + base verb.' },
+      { type: 'type', q: 'We ___ (buy) a new car two years ago.', a: ['bought'], why: 'buy → bought (irregular).' },
+      { type: 'type', q: 'He ___ (stop) the car and got out.', a: ['stopped'], why: 'Short verb ending consonant-vowel-consonant: double the last letter.' },
+      { q: 'They ___ at home yesterday evening.', opts: ['was', 'were', 'did'], a: 1, why: 'They → were.' }] },
+  { id: 'cmp', title: 'Comparatives and superlatives', level: 'A2',
+    rules: ['Short adjectives add -er / -est: cheap → cheaper → the cheapest. Consonant + y becomes -ier / -iest: easy → easier → the easiest.', 'Most longer adjectives use more / the most: expensive → more expensive → the most expensive.', 'Irregular: good → better → the best; bad → worse → the worst; far → further → the furthest.', 'Use “than” after a comparative: Vienna is bigger than Bratislava.'],
+    examples: ['This phone is cheaper than that one.', 'It’s the most interesting book I’ve read.', 'Today was better than yesterday.'],
+    ex: [
+      { q: 'Vienna is ___ than Bratislava.', opts: ['big', 'bigger', 'biggest'], a: 1, why: 'Comparing two things with “than” → comparative.' },
+      { q: 'This is the ___ film I have ever seen.', opts: ['worse', 'worst', 'baddest'], a: 1, why: 'bad → worse → the worst.' },
+      { q: 'English is ___ than I thought.', opts: ['more easy', 'easier', 'easiest'], a: 1, why: 'easy ends in consonant + y → easier.' },
+      { q: 'Which is the ___ city in Europe?', opts: ['most beautiful', 'beautifulest', 'more beautiful'], a: 0, why: 'Long adjective + superlative → the most beautiful.' },
+      { type: 'type', q: 'My new job is ___ (good) than my old one.', a: ['better'], why: 'good → better (irregular).' },
+      { type: 'type', q: 'She is ___ (tall) person in our team.', a: ['the tallest'], why: 'Superlative of a short adjective: the + -est.' }] },
+  { id: 'fut', title: 'Future: will, going to, present continuous', level: 'A2',
+    rules: ['going to: plans you have already decided, or predictions based on what you can see now.', 'will: decisions made at the moment of speaking, offers, promises, and general predictions.', 'Present continuous: fixed arrangements with a time and place (I’m meeting Anna at six).'],
+    examples: ['I’m going to start a course in January. (plan)', 'Look at those clouds — it’s going to rain. (evidence)', 'The phone’s ringing. — I’ll get it! (instant decision)'],
+    ex: [
+      { q: 'I’ve decided: I ___ learn Spanish next year.', opts: ['will', 'am going to'], a: 1, why: 'A plan already decided → going to.' },
+      { q: 'It’s cold in here. — Wait, I ___ close the window.', opts: ['’ll', '’m going to'], a: 0, why: 'Decided at the moment of speaking → will.' },
+      { q: 'Look at that car! It ___ crash!', opts: ['will', 'is going to'], a: 1, why: 'Prediction from what you can see now → going to.' },
+      { q: 'I promise I ___ tell anyone.', opts: ['won’t', 'am not going to'], a: 0, why: 'A promise → will / won’t.' },
+      { q: 'We ___ our grandparents on Sunday — the train is booked.', opts: ['are visiting', 'will visit'], a: 0, why: 'A fixed arrangement → present continuous.' }] },
+  { id: 'ptime', title: 'Prepositions of time: at, on, in', level: 'A2',
+    rules: ['at: clock times and some fixed phrases (at 7 o’clock, at night, at the weekend, at Christmas).', 'on: days and dates (on Monday, on 5 May, on my birthday).', 'in: months, years, seasons, parts of the day (in July, in 2024, in winter, in the morning).', 'No preposition before this / next / last / every: next week, last Monday.'],
+    examples: ['The meeting is at 10:30 on Friday.', 'I was born in 1989.', 'See you next week. (not: on next week)'],
+    ex: [
+      { type: 'type', q: 'The train leaves ___ 8:15.', a: ['at'], why: 'Clock time → at.' },
+      { type: 'type', q: 'My birthday is ___ 12 March.', a: ['on'], why: 'A date → on.' },
+      { type: 'type', q: 'We usually go skiing ___ February.', a: ['in'], why: 'A month → in.' },
+      { type: 'type', q: 'I can’t sleep ___ night.', a: ['at'], why: 'Fixed phrase: at night (but in the morning).' },
+      { q: 'I’ll call you ___ Monday.', opts: ['next', 'on next', 'in next'], a: 0, why: 'No preposition before next / last / this / every.' },
+      { type: 'type', q: 'She works best ___ the morning.', a: ['in'], why: 'Part of the day → in the morning.' }] },
   { id: 'pp', title: 'Present perfect vs past simple', level: 'B1',
     rules: ['Past simple: the time is finished or stated (yesterday, in 2019, last week, ago).', 'Present perfect (have/has + past participle): a link to now, unfinished time (today, this week), life experience (ever, never), just / already / yet, for / since.', 'With “when” and a finished time → past simple, never present perfect.'],
     examples: ['I joined this company in 2019. (finished time)', 'I have worked here since 2019. (still true now)', 'Have you ever done a security audit? (experience)'],
@@ -1197,7 +1254,67 @@ const GRAMMAR = [
       { q: 'The vulnerability ___ last week.', opts: ['was discovered', 'discovered', 'has discovered'], a: 0, why: 'Past simple passive: was + past participle.' },
       { q: 'The report ___ by Friday.', opts: ['will be finished', 'will finish', 'is finish'], a: 0, why: 'Future passive: will be + past participle.' },
       { q: 'Our systems ___ at the moment.', opts: ['are being upgraded', 'are upgraded', 'upgrade'], a: 0, why: 'Present continuous passive: are being + past participle.' },
-      { q: 'The password ___ been changed.', opts: ['has', 'have', 'is'], a: 0, why: 'Present perfect passive: has been + past participle.' }] }
+      { q: 'The password ___ been changed.', opts: ['has', 'have', 'is'], a: 0, why: 'Present perfect passive: has been + past participle.' }] },
+  { id: 'inv', title: 'Inversion after negative adverbials', level: 'C1',
+    rules: ['When a sentence starts with a negative or limiting expression, the auxiliary comes before the subject: Never have I seen…', 'Common openers: never, rarely, seldom, hardly … when, no sooner … than, not only … but also, only then / only when / only after, under no circumstances, little.', 'With no auxiliary, add do / does / did: Rarely does she complain.', 'It sounds formal or emphatic; in everyday speech the normal word order is more common.'],
+    examples: ['Never have I seen such a mess.', 'No sooner had we arrived than it started to rain.', 'Not only did she finish early, but she also helped the others.'],
+    ex: [
+      { q: 'Never ___ such a convincing argument.', opts: ['I have heard', 'have I heard', 'I heard'], a: 1, why: 'Never at the start → auxiliary before subject.' },
+      { q: 'No sooner ___ the office than the phone rang.', opts: ['had I left', 'I had left', 'did I leave'], a: 0, why: 'No sooner + inverted past perfect … than.' },
+      { q: 'Hardly had the meeting started ___ the fire alarm went off.', opts: ['than', 'when', 'that'], a: 1, why: 'The pairs are hardly … when and no sooner … than.' },
+      { q: 'Rarely ___ a mistake in his reports.', opts: ['he makes', 'does he make', 'makes he'], a: 1, why: 'No auxiliary in the statement → add does, then invert.' },
+      { q: 'Only after the audit ___ the scale of the problem.', opts: ['we realised', 'did we realise', 'realised we'], a: 1, why: 'Only after … → inversion in the main clause.' },
+      { q: 'Under no circumstances ___ share your password.', opts: ['you should', 'should you', 'you must'], a: 1, why: 'Under no circumstances → auxiliary before subject.' }] },
+  { id: 'mix', title: 'Mixed conditionals', level: 'C1',
+    rules: ['Past condition → present result: If + past perfect, would + verb. If I had taken that job, I would live in Vienna now.', 'Present condition → past result: If + past simple, would have + past participle. If I were more organised, I wouldn’t have missed the deadline.', 'Use them when the condition and the result belong to different times. Time words (now, yesterday, last year) tell you which half is which.'],
+    examples: ['If I had studied medicine, I would be a doctor now.', 'If he weren’t so stubborn, he would have accepted the offer.', 'If we had left earlier, we wouldn’t be stuck in traffic.'],
+    ex: [
+      { q: 'If I had saved more money, I ___ in a bigger flat now.', opts: ['would live', 'would have lived', 'will live'], a: 0, why: 'Past condition, present result (“now”) → would + verb.' },
+      { q: 'If I were more organised, I ___ the deadline last week.', opts: ['wouldn’t have missed', 'wouldn’t miss', 'won’t miss'], a: 0, why: 'Present condition, past result (“last week”) → would have + past participle.' },
+      { q: 'If you had told me earlier, I ___ in this mess now.', opts: ['wouldn’t be', 'wouldn’t have been', 'won’t be'], a: 0, why: 'Past condition, present result (“now”).' },
+      { q: 'If she ___ the train, she would be here by now.', opts: ['hadn’t missed', 'didn’t miss', 'wouldn’t miss'], a: 0, why: 'The condition is in the past (she already missed it) → past perfect.' },
+      { q: 'If he spoke better English, he ___ that job in London last year.', opts: ['would have got', 'would get', 'will get'], a: 0, why: 'Present condition, past result (“last year”).' },
+      { type: 'type', q: 'If I ___ (accept) the offer in 2022, I would be living in Vienna now.', a: ['had accepted'], why: 'A past condition (2022) → had + past participle.' }] },
+  { id: 'cleft', title: 'Cleft sentences for emphasis', level: 'C1',
+    rules: ['It-cleft focuses on one part: It was the budget that caused the delay. (It + be + focus + that / who …)', 'Wh-cleft moves the important part to the end: What we need is more time. What surprised me was his reaction.', 'All / the thing / the reason work the same way: All I want is a quiet weekend.', 'After “What … do is”, the verb is usually the bare infinitive: What you should do is ask for help.'],
+    examples: ['It was Juraj who found the vulnerability.', 'What I really need is a holiday.', 'All we did was point out the risk.'],
+    ex: [
+      { q: 'It was the second audit ___ revealed the problem.', opts: ['that', 'what', 'which it'], a: 0, why: 'It + be + focus + that.' },
+      { q: '___ I don’t understand is why they waited so long.', opts: ['What', 'That', 'Which'], a: 0, why: 'Wh-cleft starts with What.' },
+      { q: 'What you should do ___ talk to your manager.', opts: ['is', 'are', 'was being'], a: 0, why: 'A wh-clause takes a singular verb: What … is …' },
+      { q: 'It ___ in 2019 that we first met.', opts: ['was', 'is', 'were'], a: 0, why: 'The focus is in the past → It was.' },
+      { q: 'All I want ___ a quiet weekend.', opts: ['is', 'are', 'be'], a: 0, why: 'All I want = the only thing I want → is.' },
+      { type: 'type', q: 'It was my colleague ___ noticed the error first.', a: ['who', 'that'], why: 'For a person, who or that.' }] },
+  { id: 'wish', title: 'Wishes and the unreal past', level: 'C1',
+    rules: ['wish / if only + past simple: you want the present to be different. I wish I had more time.', 'wish / if only + past perfect: regret about the past. I wish I hadn’t said that.', 'wish + would: irritation at someone else’s behaviour. I wish you would stop interrupting. (Not used about yourself.)', 'would rather + past (about another person) and it’s (high) time + past: I’d rather you didn’t tell her. It’s time we left.'],
+    examples: ['I wish I spoke German.', 'If only we had left earlier!', 'It’s high time you started revising.'],
+    ex: [
+      { q: 'I wish I ___ more time for my hobbies.', opts: ['had', 'have', 'would have'], a: 0, why: 'Wish about the present → past simple.' },
+      { q: 'If only I ___ that email before the meeting.', opts: ['had read', 'read', 'would read'], a: 0, why: 'Regret about the past → past perfect.' },
+      { q: 'I wish my neighbours ___ play music so loudly every night.', opts: ['wouldn’t', 'hadn’t', 'won’t'], a: 0, why: 'Irritation at someone else’s behaviour → wish + would.' },
+      { q: 'It’s high time we ___ a decision.', opts: ['made', 'make', 'will make'], a: 0, why: 'It’s (high) time + past simple.' },
+      { q: 'I’d rather you ___ tell anyone about this yet.', opts: ['didn’t', 'don’t', 'won’t'], a: 0, why: 'would rather + another person + past simple.' },
+      { type: 'type', q: 'Now that she has graduated, she wishes she ___ (study) law instead of economics.', a: ['had studied'], why: 'Regret about a past choice → past perfect.' }] },
+  { id: 'part', title: 'Participle clauses', level: 'C1',
+    rules: ['A participle clause replaces a full clause and makes writing more concise.', 'Present participle (-ing): at the same time, or a reason. Feeling tired, I went to bed early.', 'Perfect participle (having + past participle): completed before the main action. Having finished the report, she left.', 'Past participle: a passive meaning. Written in 1920, the book is still popular.', 'The participle and the main clause must share a subject, or the sentence “dangles”.'],
+    examples: ['Not knowing what to say, he stayed silent.', 'Having checked the logs, we found the cause.', 'Built in 1902, the bridge needs repairs.'],
+    ex: [
+      { q: '___ the report, she sent it to her manager.', opts: ['Having finished', 'Finished', 'Having been finished'], a: 0, why: 'She finished it first, then sent it → perfect participle.' },
+      { q: '___ in 1902, the bridge still carries heavy traffic.', opts: ['Built', 'Building', 'Having built'], a: 0, why: 'The bridge was built (passive) → past participle.' },
+      { q: '___ what to do, he called his lawyer.', opts: ['Not knowing', 'Knowing not', 'Not known'], a: 0, why: 'Negative participle: not + -ing, giving the reason.' },
+      { q: '___ by the news, the team stopped working.', opts: ['Shocked', 'Shocking', 'Having shocked'], a: 0, why: 'The team was shocked (passive) → past participle.' },
+      { q: 'Walking into the office, ___.', opts: ['I noticed the lights were off', 'the lights were off', 'the lights had been switched off'], a: 0, why: 'The person walking must be the subject of the main clause.' },
+      { type: 'type', q: '___ (live) in Vienna for ten years, she knows the city well.', a: ['having lived'], why: 'Completed period before now → having + past participle.' }] },
+  { id: 'rpas', title: 'Reporting with the passive', level: 'C1',
+    rules: ['Report beliefs without naming who holds them: It is said / believed / expected that …', 'Personal form: subject + be + reporting verb + to-infinitive. He is said to be very rich.', 'Use the perfect infinitive (to have + past participle) for something earlier: The company is believed to have lost millions.', 'Typical verbs: say, believe, think, expect, report, know, consider, claim.'],
+    examples: ['It is reported that the CEO has resigned.', 'The CEO is reported to have resigned.', 'She is considered to be one of the best architects in the country.'],
+    ex: [
+      { q: 'The suspect is believed ___ the country last night.', opts: ['to have left', 'to leave', 'that he left'], a: 0, why: 'An earlier event → perfect infinitive.' },
+      { q: '___ that the new policy will cut costs.', opts: ['It is expected', 'It expects', 'There is expected'], a: 0, why: 'Impersonal form: It is + past participle + that.' },
+      { q: 'The painting is thought ___ worth millions.', opts: ['to be', 'being', 'that it is'], a: 0, why: 'Personal form + present state → to + infinitive.' },
+      { q: 'He ___ to be the richest man in the city.', opts: ['is said', 'says', 'is saying'], a: 0, why: 'Passive reporting verb: is said to …' },
+      { type: 'type', q: 'The breach is known ___ (start) in March.', a: ['to have started'], why: 'Earlier event → to have + past participle.' },
+      { q: 'The bank is reported ___ more staff next year.', opts: ['to hire', 'to have hired', 'hiring'], a: 0, why: 'A future plan → simple infinitive.' }] }
 ];
 
 // ===== sample words =====
