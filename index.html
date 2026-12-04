@@ -148,7 +148,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-12-01 23:16';
+const BUILD = '2026-12-04 23:47';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -266,20 +266,44 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 let VOICES = [];
 function loadVoices() { if (TTS) VOICES = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); }
 if (TTS) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+// Only a voice the user picked in Settings is forced. Otherwise the system's default English voice
+// speaks: iOS lists voices that are not downloaded, and choosing one of those plays nothing.
 function pickVoice() {
   if (S.settings.voice) { const v = VOICES.find(v => v.name === S.settings.voice); if (v) return v; }
-  return VOICES.find(v => /premium|enhanced/i.test(v.name) && /en-(US|GB)/.test(v.lang)) || VOICES.find(v => /en-(US|GB)/.test(v.lang)) || VOICES[0];
+  return null;
 }
+let ttsUtter = null;        // keep a reference: Safari and Chrome can garbage-collect an utterance mid-speech
+let ttsWarned = false;
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* Safari 16.4+ only */ }
 function say(text, slow) {
   if (!TTS || !text) return false;
+  const synth = speechSynthesis;
+  const u = new SpeechSynthesisUtterance(text), v = pickVoice();
+  if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+  u.rate = (S.settings.rate || 0.9) * (slow ? 0.65 : 1);
+  let started = false;
+  u.onstart = () => { started = true; };
+  ttsUtter = u;
+  const go = () => { try { if (synth.paused) synth.resume(); synth.speak(u); } catch (e) { /* ignore */ } };
   try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text), v = pickVoice();
-    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
-    u.rate = (S.settings.rate || 0.9) * (slow ? 0.65 : 1);
-    speechSynthesis.speak(u);
+    // Safari drops a speak() issued straight after cancel(), so only cancel when something is
+    // actually playing, and give the cancel a moment to finish before speaking again.
+    if (synth.speaking || synth.pending) { synth.cancel(); setTimeout(go, 80); }
+    else go();
   } catch (e) { return false; }
+  setTimeout(() => {
+    if (!started && ttsUtter === u && !ttsWarned) { ttsWarned = true; toast('No sound? Check the volume and that the phone isn’t on silent.'); }
+  }, 3000);
   return true;
+}
+// iOS only lets a page speak after the user has touched it once. Unlock speech on the first tap,
+// so words played automatically a moment later (dictation, after an answer) are heard too.
+if (TTS) {
+  const unlock = () => {
+    try { if (!speechSynthesis.speaking) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (e) { /* ignore */ }
+    ['touchend', 'click', 'keydown'].forEach(t => document.removeEventListener(t, unlock, true));
+  };
+  ['touchend', 'click', 'keydown'].forEach(t => document.addEventListener(t, unlock, true));
 }
 
 // ===== text matching =====
