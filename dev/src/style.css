@@ -142,3 +142,4 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .wk{display:grid;grid-template-columns:112px 1fr 44px;gap:10px;align-items:center;margin-top:8px}
 .wk>b{text-align:right}
 .trk{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.trk i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.okay{color:var(--good);margin-top:2px}

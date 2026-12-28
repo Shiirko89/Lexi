@@ -243,18 +243,19 @@ const ICON = {
   more: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>'
 };
 
-// After the words: one grammar lesson and one speaking drill, each only until it's done for the day.
+// Always on Today: one grammar lesson and one speaking drill, ticked once done but never hidden.
 function suggestLesson() {
   const g = l => S.grammar[l.id], tried = GRAMMAR.filter(g).sort((a, b) => g(b).last - g(a).last);
-  if (tried.length && g(tried[0]).last >= startOfToday()) return null;
-  const weak = tried.filter(l => g(l).best < 80 || stale(g(l))).sort((a, b) => g(a).last - g(b).last)[0];
+  const weak = tried.filter(l => (g(l).best < 80 || stale(g(l))) && g(l).last < startOfToday()).sort((a, b) => g(a).last - g(b).last)[0];
   const from = GRAMMAR.indexOf(tried[0] || GRAMMAR.find(l => l.level === 'B1')), fresh = GRAMMAR.filter(l => !g(l));
   return weak || fresh.find(l => GRAMMAR.indexOf(l) >= from) || fresh[0] || null;
 }
 function nextSteps(lg) {
-  const l = suggestLesson(), row = (title, sub, fn) => h('div', { class: 'wrow', onclick: fn }, h('div', { class: 'grow' }, h('b', null, title), h('div', { class: 'small muted' }, sub)), h('span', { class: 'muted' }, '›'));
-  const rows = [l && row(l.title, 'Grammar · ' + l.level + ' · ' + l.ex.length + ' questions', () => openLesson(l)), !lg.speak && row('Shadow sentences', 'Speaking · listen and repeat', drillShadow)].filter(Boolean);
-  return rows.length ? h('div', null, h('h2', null, 'Next, if you have a few minutes'), h('div', { class: 'card', style: 'padding:4px 12px' }, rows)) : null;
+  const l = suggestLesson();
+  const row = (title, sub, done, fn) => h('div', { class: 'wrow', onclick: fn }, h('div', { class: 'grow' }, h('b', null, title), h('div', { class: 'small muted' }, sub), done ? h('div', { class: 'small okay' }, '✓ ' + done) : null), h('span', { class: 'muted' }, '›'));
+  return h('div', null, h('h2', null, 'Grammar and speaking'), h('div', { class: 'card', style: 'padding:4px 12px' },
+    l ? row(l.title, 'Grammar · ' + l.level + ' · ' + l.ex.length + ' questions', lg.gram && 'Grammar done today. This is one more if you like.', () => openLesson(l)) : row('Mixed practice', 'Grammar · 10 questions from different lessons', lg.gram && 'Grammar done today', mixedGrammar),
+    row('Shadow sentences', 'Speaking · listen and repeat', lg.speak && 'Speaking done today', drillShadow)));
 }
 
 function hardCard(live) {
@@ -309,7 +310,7 @@ function viewToday() {
   const tomorrow = live.filter(w => w.reps > 0 && w.due > now && w.due < inDays(2)).length;
   return h('div', null, h('h1', null, 'Today'), h('p', { class: 'sub' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
     hero,
-    hardCard(live), live.length && !todo ? nextSteps(lg) : null,
+    live.length ? nextSteps(lg) : null, hardCard(live),
     live.length && todo > 0 ? h('div', { class: 'row', style: 'margin-bottom:12px' },
       h('button', { class: 'btn wide', type: 'button', onclick: () => startSession('practice') }, 'Test me now (extra practice)')) : null,
     h('div', { class: 'stats' }, [[streak(), 'day streak'], [lg.reviews, 'answers today'], [acc, 'accuracy'], [live.length, 'words']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
@@ -463,6 +464,7 @@ function runQuiz(F, l, items, record = true) {
   }
   function done() {
     const pct = Math.round(100 * correct / total), g = S.grammar[l.id] || { best: 0, attempts: 0 };
+    logToday().gram = (logToday().gram || 0) + 1; save();
     if (record) { S.grammar[l.id] = { best: Math.max(g.best, pct), attempts: g.attempts + 1, last: Date.now() }; save(); }
     F.progress(1);
     put(F.body, h('h1', null, correct + ' / ' + total), h('p', { class: 'sub' }, pct >= 80 ? 'Solid. Come back in a few days to keep it fresh.' : 'Worth another pass — read the rules, then retry the ones you missed.'),
