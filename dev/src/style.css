@@ -132,3 +132,5 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .ffoot .row .btn{min-width:0}
 .fb div b{display:inline;font-size:inherit}
 .card:not(.hero)>.row.sp{flex-wrap:nowrap}
+.spk.mini{width:30px;height:30px;font-size:13px;vertical-align:middle}
+.wc li:has(.mini){margin:8px 0}

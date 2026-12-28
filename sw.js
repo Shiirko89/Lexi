@@ -1,4 +1,4 @@
-const CACHE='lexi-2026-12-25_2330';
+const CACHE='lexi-2026-12-28_2349';
 const ASSETS=['./','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(a=>new Request(a,{cache:'reload'})))).then(()=>self.skipWaiting()));});
 // Only this app's caches: other apps on the same address have their own.

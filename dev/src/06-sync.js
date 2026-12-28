@@ -53,7 +53,7 @@ function mergeState(local, remote) {
   const log = {};
   [remote.log || {}, local.log || {}].forEach(src => Object.keys(src).forEach(d => {
     const cur = log[d] || { reviews: 0, correct: 0, newSeen: 0, speak: 0 }, v = src[d] || {};
-    log[d] = { reviews: Math.max(cur.reviews, v.reviews || 0), correct: Math.max(cur.correct, v.correct || 0), newSeen: Math.max(cur.newSeen, v.newSeen || 0), speak: Math.max(cur.speak || 0, v.speak || 0) };
+    log[d] = { reviews: Math.max(cur.reviews, v.reviews || 0), correct: Math.max(cur.correct, v.correct || 0), newSeen: Math.max(cur.newSeen, v.newSeen || 0), speak: Math.max(cur.speak || 0, v.speak || 0), extra: Math.max(cur.extra || 0, v.extra || 0) };
   }));
   const grammar = {};
   [remote.grammar || {}, local.grammar || {}].forEach(src => Object.keys(src).forEach(k => {

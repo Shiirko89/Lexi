@@ -37,7 +37,25 @@ function chipField(label, arr, suggestions, placeholder, long) {
   return box;
 }
 
-function openWordSheet(existing) {
+function openWordPage(w) {
+  const day = t => new Date(t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  const days = Math.round((new Date(w.due).setHours(0, 0, 0, 0) - startOfToday()) / DAY);
+  let when;
+  if (isNew(w)) {
+    const at = WORDS().filter(isNew).sort((a, b) => a.added - b.added).indexOf(w);
+    when = ['Not studied yet', at > 0 ? at + ' word' + (at === 1 ? '' : 's') + ' before it' : 'Next in line'];
+  } else when = ['Next review', isDue(w) ? 'Due now' : day(w.due) + (days === 1 ? ' (tomorrow)' : days > 1 ? ' (in ' + days + ' days)' : '')];
+  const line = (k, v) => h('div', { class: 'sw' }, h('span', { class: 'muted' }, k), v);
+  const ref = openSheet('Word', h('div', null, wordCard(w, { play: true }),
+    h('div', { class: 'card', style: 'padding:4px 16px' },
+      line(when[0], h('b', null, when[1])),
+      line('Level', h('div', { class: 'dots', title: 'Level ' + w.stage + ' of 7' }, [1, 2, 3, 4, 5, 6, 7].map(i => h('i', { class: i <= w.stage ? 'f' : '' })))),
+      w.reps ? line('Reviewed', h('b', null, w.reps + '×' + (w.lapses ? ', missed ' + w.lapses + '×' : ''))) : null,
+      line('Added', h('span', null, day(w.added)))),
+    h('div', { class: 'savebar' }, h('button', { class: 'btn wide', type: 'button', onclick: () => { ref.close(); openWordSheet(w, () => { if (!w.deleted) openWordPage(w); }); } }, 'Edit'))));
+}
+
+function openWordSheet(existing, back) {
   const d = existing ? JSON.parse(JSON.stringify(existing)) : newWord({});
   let lu = null, luWord = '', seq = 0, closed = false;
   const sheetRef = {};
@@ -146,12 +164,12 @@ function openWordSheet(existing) {
     h('div', { class: 'row', style: 'align-items:flex-start' }, h('div', { class: 'grow' }, h('label', { class: 'lbl' }, 'Part of speech'), posIn), h('div', { class: 'grow' }, h('label', { class: 'lbl' }, 'Pronunciation'), ipaIn)),
     exChips, exNote, h('label', { class: 'lbl' }, 'Grammar pattern'), patIn, patSug, forms, colls, syns,
     h('label', { class: 'lbl' }, 'My note'), noteIn,
-    existing && existing.reps > 0 ? h('p', { class: 'small muted' }, 'Level ' + existing.stage + ' of 7 · ' + existing.reps + ' reviews · ' + existing.lapses + ' lapses · next review ' + new Date(existing.due).toLocaleDateString()) : null,
+    existing ? h('div', { class: 'row', style: 'margin-top:18px' },
+      h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete “' + existing.word + '”?')) { existing.deleted = Date.now(); touch(existing); save(); sheetRef.close(); render(); } } }, 'Delete'),
+      existing.reps > 0 && h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Reset progress for “' + existing.word + '”?', 'Reset')) { touch(Object.assign(existing, { stage: 0, reps: 0, lapses: 0, due: 0 })); save(); sheetRef.close(); render(); } } }, 'Reset progress')) : null,
     h('div', { class: 'savebar' },
-      existing && h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('Delete “' + existing.word + '”?')) { existing.deleted = Date.now(); touch(existing); save(); sheetRef.close(); render(); } } }, 'Delete'),
-      existing && existing.reps > 0 && h('button', { class: 'btn', type: 'button', onclick: async () => { if (await confirmBox('Reset progress for “' + existing.word + '”?', 'Reset')) { touch(Object.assign(existing, { stage: 0, reps: 0, lapses: 0, due: 0 })); save(); sheetRef.close(); render(); } } }, 'Reset progress'),
       saveBtn));
-  Object.assign(sheetRef, openSheet(existing ? 'Edit word' : 'Add a word', form, () => { closed = true; }, () => !!wordIn.value.trim()));
+  Object.assign(sheetRef, openSheet(existing ? 'Edit word' : 'Add a word', form, () => { closed = true; if (back) back(); }, () => !!wordIn.value.trim()));
   if (!existing) setTimeout(() => wordIn.focus(), 80);
 }
 
@@ -219,6 +237,20 @@ const ICON = {
   more: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>'
 };
 
+// After the words: one grammar lesson and one speaking drill, each only until it's done for the day.
+function suggestLesson() {
+  const g = l => S.grammar[l.id], tried = GRAMMAR.filter(g).sort((a, b) => g(b).last - g(a).last);
+  if (tried.length && g(tried[0]).last >= startOfToday()) return null;
+  const weak = tried.filter(l => g(l).best < 80 || stale(g(l))).sort((a, b) => g(a).last - g(b).last)[0];
+  const from = GRAMMAR.indexOf(tried[0] || GRAMMAR.find(l => l.level === 'B1')), fresh = GRAMMAR.filter(l => !g(l));
+  return weak || fresh.find(l => GRAMMAR.indexOf(l) >= from) || fresh[0] || null;
+}
+function nextSteps(lg) {
+  const l = suggestLesson(), row = (title, sub, fn) => h('div', { class: 'wrow', onclick: fn }, h('div', { class: 'grow' }, h('b', null, title), h('div', { class: 'small muted' }, sub)), h('span', { class: 'muted' }, '›'));
+  const rows = [l && row(l.title, 'Grammar · ' + l.level + ' · ' + l.ex.length + ' questions', () => openLesson(l)), !lg.speak && row('Shadow sentences', 'Speaking · listen and repeat', drillShadow)].filter(Boolean);
+  return rows.length ? h('div', null, h('h2', null, 'Next, if you have a few minutes'), h('div', { class: 'card', style: 'padding:4px 12px' }, rows)) : null;
+}
+
 function viewToday() {
   const now = Date.now(), lg = S.log[ymd()] || { reviews: 0, correct: 0, newSeen: 0 };
   const live = WORDS(), plan = planSession(), due = plan.due.length, newToday = plan.fresh.length, fresh = live.filter(isNew).length;
@@ -233,8 +265,9 @@ function viewToday() {
       h('button', { class: 'btn primary', type: 'button', onclick: () => startSession('main') }, 'Start')));
   } else {
     put(hero, h('div', { style: 'font-size:20px;font-weight:700' }, 'You’re caught up'),
-      h('p', null, fresh ? 'Daily new-word limit reached. Add more in Settings, or drill your weakest words.' : 'Nothing due. Add words you meet today, or drill your weakest ones.'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => startSession('practice') }, 'Test me now'));
+      h('p', null, fresh ? fresh + ' new word' + (fresh === 1 ? ' is' : 's are') + ' waiting. Learn a few more now, or leave them for tomorrow.' : 'Nothing is due. Add words you meet today, or practise your weakest ones.'),
+      h('div', { class: 'row' }, fresh ? h('button', { class: 'btn primary', type: 'button', onclick: learnMore }, 'Learn ' + moreCount() + ' more today') : null,
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => startSession('practice') }, 'Test me now')));
   }
   const acc = lg.reviews ? Math.round(100 * lg.correct / lg.reviews) + '%' : '–';
   const g = [['New', w => isNew(w), '#9aa0b4'], ['Learning', w => !isNew(w) && w.stage <= 2, '#f0a43a'], ['Familiar', w => w.stage >= 3 && w.stage <= 4, '#6366f1'], ['Mastered', w => isMastered(w), '#2fae6f']]
@@ -242,6 +275,7 @@ function viewToday() {
   const tomorrow = live.filter(w => w.reps > 0 && w.due > now && w.due < inDays(2)).length;
   return h('div', null, h('h1', null, 'Today'), h('p', { class: 'sub' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
     hero,
+    live.length && !todo ? nextSteps(lg) : null,
     live.length && todo > 0 ? h('div', { class: 'row', style: 'margin-bottom:12px' },
       h('button', { class: 'btn wide', type: 'button', onclick: () => startSession('practice') }, 'Test me now (extra practice)')) : null,
     h('div', { class: 'stats' }, [[streak(), 'day streak'], [lg.reviews, 'answers today'], [acc, 'accuracy'], [live.length, 'words']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
@@ -259,7 +293,7 @@ function viewWords() {
     const q = norm(UI.q);
     const list = WORDS().filter(w => match(w) && (!q || norm(w.word + ' ' + w.sk.join(' ') + ' ' + w.def).includes(q))).sort((a, b) => b.added - a.added);
     if (q) list.sort((a, b) => norm(b.word).startsWith(q) - norm(a.word).startsWith(q));
-    box.replaceChildren(list.length ? h('div', { class: 'card', style: 'padding:4px 12px' }, list.map(w => h('div', { class: 'wrow', onclick: () => openWordSheet(w) },
+    box.replaceChildren(list.length ? h('div', { class: 'card', style: 'padding:4px 12px' }, list.map(w => h('div', { class: 'wrow', onclick: () => openWordPage(w) },
       h('div', { class: 'grow' }, h('div', null, h('span', { class: 'w' }, w.word), (w.sk.length || w.pos) && h('span', { class: 'pos' }, w.sk.length ? w.sk.join(', ') : w.pos)), h('div', { class: 'd' }, w.def)),
       isDue(w) ? h('span', { class: 'tag due' }, 'due') : isNew(w) ? h('span', { class: 'tag' }, 'new') : null,
       h('div', { class: 'dots', title: 'Level ' + w.stage }, [1, 2, 3, 4, 5, 6, 7].map(i => h('i', { class: i <= w.stage ? 'f' : '' })))))) :

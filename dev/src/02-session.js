@@ -23,7 +23,7 @@ function wordCard(w, o = {}) {
   kids.push(h('div', { class: 'def' }, w.def));
   if (w.sk && w.sk.length) kids.push(h('div', { class: 'meta' }, h('b', null, 'Slovak: '), w.sk.join(', ')));
   const ex = o.compact ? w.examples.slice(0, 1) : w.examples;
-  if (ex.length) kids.push(h('ul', null, ex.map(s => h('li', null, highlight(s, w)))));
+  if (ex.length) kids.push(h('ul', null, ex.map(s => h('li', null, highlight(s, w), o.play && TTS ? [' ', h('button', { class: 'spk mini', type: 'button', 'aria-label': 'Listen to the sentence', onclick: () => say(s) }, '🔊')] : null))));
   const meta = [];
   if (w.pattern) meta.push(['Pattern', w.pattern]);
   if (w.forms.length) meta.push(['Word family', w.forms.join(', ')]);
@@ -66,7 +66,7 @@ function buildTyped(o) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
   const checkBtn = h('button', { class: 'btn primary', type: 'button', onclick: submit }, 'Check');
   setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 60);
-  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, input, hintEl, h('div', { class: 'row' }, hintBtn, checkBtn));
+  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, input, hintEl, h('div', { class: 'row' }, hintBtn, checkBtn, o.skip ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (!done) { done = true; o.skip[1](); } } }, o.skip[0]) : null));
 }
 
 const lettersHint = (word, n = 1) => word.split(' ').map(p => p.slice(0, n) + ' ' + '_ '.repeat(Math.max(0, p.length - n)).trim()).join('   ') + '  (' + word.replace(/ /g, '').length + ' letters)';
@@ -115,14 +115,20 @@ function others(w, n) {
 }
 function mcqSet(correct, wrongs) { const opts = shuffle([correct, ...wrongs]); return { opts, correct: opts.indexOf(correct) }; }
 
+// "Can't listen / speak now" holds until the next session, so it is asked once, not at every word.
+const QUIET = { listen: false, speak: false };
+const autoSay = w => { if (S.settings.autoSpeak && !QUIET.listen) say(w.word); };
+
 function pickType(item, avoid) {
   const w = item.w, st = w.stage, deckOk = WORDS().length >= 3;
   const can = {
     meaning: deckOk, def2word: deckOk, clozeMc: deckOk && !!clozeFor(w, true), clozeTyped: !!clozeFor(w), forms: !!formsFor(w),
-    colloc: !!collocFor(w), dictation: TTS, speak: !!SR && !SPK.srBroken, write: true, typed: true, fromSk: !!(w.sk && w.sk.length)
+    colloc: !!collocFor(w), dictation: TTS && !QUIET.listen, speak: !!SR && !SPK.srBroken && !QUIET.speak, write: true, typed: true, fromSk: !!(w.sk && w.sk.length)
   };
   let pool;
-  if (item.missed) pool = ['def2word', 'meaning', 'clozeMc'];
+  // A missed word only counts once it has been typed from memory: picking it from a list right after
+  // seeing the answer proves little. A new word still gets one choice question on the way there.
+  if (item.missed) pool = item.progress >= item.need - 1 ? ['typed', 'clozeTyped', 'fromSk'] : ['def2word', 'meaning', 'clozeMc'];
   else if (item.kind === 'new') pool = item.progress === 0 ? ['meaning'] : ['clozeMc', 'def2word'];
   else if (st <= 1) pool = ['def2word', 'clozeMc', 'meaning'];
   else if (st === 2) pool = ['typed', 'clozeMc', 'dictation', 'fromSk'];
@@ -139,7 +145,9 @@ function pickType(item, avoid) {
 function makeExercise(item, submit, avoid) {
   const w = item.w, type = pickType(item, avoid);
   w.lastType = type;
-  const preHint = WORDS().length < 3 && item.kind === 'new' ? lettersHint(w.word, 1) : '';
+  // First letters are shown for a tiny deck, and one more after every further miss, so nobody gets stuck.
+  const letters = Math.max((item.fails || 0) - 1, WORDS().length < 3 && item.kind === 'new' ? 1 : 0);
+  const pre = word => (letters > 0 ? lettersHint(word, letters) : '');
   switch (type) {
     case 'meaning': {
       const m = mcqSet(clip(maskWord(w.def, w), 120), others(w, 3).map(x => clip(maskWord(x.def, x), 120)));
@@ -155,18 +163,18 @@ function makeExercise(item, submit, avoid) {
     }
     case 'clozeTyped': {
       const c = clozeFor(w), prompt = h('div', null, sentenceNode(c), h('div', { class: 'small muted' }, w.pos ? w.pos + ' · ' : '', 'use the right form'));
-      return { type, reveal: c.match, node: buildTyped({ kicker: 'Fill the gap', prompt, preHint, hint: () => lettersHint(c.match), check: v => checkText(v, c.match, w.word, w), onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = c.match; b.classList.add('filled'); } } }) };
+      return { type, reveal: c.match, node: buildTyped({ kicker: 'Fill the gap', prompt, preHint: pre(c.match), hint: () => lettersHint(c.match), check: v => checkText(v, c.match, w.word, w), onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = c.match; b.classList.add('filled'); } } }) };
     }
     case 'fromSk': {
       const prompt = h('div', null, h('div', { class: 'prompt word' }, w.sk.join(', ')), h('div', { class: 'small muted' }, 'Write the English word', w.pos ? ' (' + w.pos + ')' : ''));
-      return { type, reveal: w.word, node: buildTyped({ kicker: 'From Slovak', prompt, hint: () => lettersHint(w.word), check: v => checkText(v, w.word, null, w), onSubmit: submit }) };
+      return { type, reveal: w.word, node: buildTyped({ kicker: 'From Slovak', prompt, preHint: pre(w.word), hint: () => lettersHint(w.word), check: v => checkText(v, w.word, null, w), onSubmit: submit }) };
     }
     case 'typed':
-      return { type, reveal: w.word, node: buildTyped({ kicker: 'Recall the word', prompt: h('div', { class: 'prompt' }, w.pos ? '(' + w.pos + ') ' : '', maskWord(w.def, w)), preHint, hint: () => lettersHint(w.word), check: v => checkText(v, w.word, null, w), onSubmit: submit }) };
+      return { type, reveal: w.word, node: buildTyped({ kicker: 'Recall the word', prompt: h('div', { class: 'prompt' }, w.pos ? '(' + w.pos + ') ' : '', maskWord(w.def, w)), preHint: pre(w.word), hint: () => lettersHint(w.word), check: v => checkText(v, w.word, null, w), onSubmit: submit }) };
     case 'dictation': {
       const prompt = h('div', { class: 'row', style: 'margin:10px 0' }, speakBtn(w.word), speakBtn(w.word, true), h('span', { class: 'muted' }, 'Listen, then type the word'));
-      setTimeout(() => say(w.word), 80);
-      return { type, reveal: w.word, node: buildTyped({ kicker: 'Dictation', prompt, hint: () => lettersHint(w.word), check: v => checkText(v, w.word), onSubmit: submit }) };
+      setTimeout(() => { if (!QUIET.listen) say(w.word); }, 80);
+      return { type, reveal: w.word, node: buildTyped({ kicker: 'Dictation', prompt, skip: ['Can’t listen now', () => { QUIET.listen = true; try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } toast('No sound for the rest of this session'); submit({ swap: true }); }], hint: () => lettersHint(w.word), check: v => checkText(v, w.word), onSubmit: submit }) };
     }
     case 'forms': {
       const f = formsFor(w), prompt = sentenceNode(f.c);
@@ -217,7 +225,7 @@ function buildSpeak(w, submit) {
     } finally { busy = false; mic.classList.remove('live'); }
   };
   // Skipping swaps in another exercise, so a word is never marked down because you can't talk right now.
-  const skip = h('button', { class: 'btn ghost', type: 'button', onclick: () => finish({ swap: true }) }, 'Can’t speak now');
+  const skip = h('button', { class: 'btn ghost', type: 'button', onclick: () => { QUIET.speak = true; finish({ swap: true }); } }, 'Can’t speak now');
   return h('div', { class: 'ex' }, h('div', { class: 'kicker' }, 'Say it aloud'), h('div', { class: 'prompt' }, 'Say the word that means: ', maskWord(w.def, w)), mic, status, h('div', { class: 'row', style: 'justify-content:center' }, skip));
 }
 
@@ -227,9 +235,16 @@ function planSession() {
   const cap = S.settings.sessionSize, live = WORDS();
   // Most overdue first; words due on the same day are picked at random, then the whole set is shuffled.
   const allDue = shuffle(live.filter(isDue)).sort((a, b) => a.due - b.due), due = shuffle(allDue.slice(0, cap));
-  const left = Math.max(0, S.settings.newPerDay - ((S.log[ymd()] || {}).newSeen || 0));
+  const lg = S.log[ymd()] || {}, left = Math.max(0, S.settings.newPerDay + (lg.extra || 0) - (lg.newSeen || 0));
   const fresh = live.filter(isNew).sort((a, b) => a.added - b.added).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
   return { due, fresh, waiting: allDue.length - due.length };
+}
+// A one-day top-up: the daily limit in Settings stays as it is.
+const moreCount = () => Math.min(5, WORDS().filter(isNew).length);
+function learnMore() {
+  const lg = logToday();
+  lg.extra = Math.max(lg.extra || 0, (lg.newSeen || 0) + moreCount() - S.settings.newPerDay);
+  save(); startSession('main');
 }
 // Weakest words first; equally weak ones in random order, so practice isn't the same ten every time.
 function weakest() { return shuffle(WORDS().filter(w => w.reps > 0)).sort((a, b) => (a.stage - b.stage) || (b.lapses - a.lapses)); }
@@ -250,6 +265,7 @@ function buildQueue(mode) {
 function startSession(mode) {
   const queue = buildQueue(mode);
   if (!queue.length) { toast('Nothing to study yet.'); return; }
+  QUIET.listen = QUIET.speak = false;
   const total = queue.reduce((n, i) => n + i.need, 0);
   const T = { mode, queue, total, doneUnits: 0, answered: 0, correct: 0, results: [], current: null };
   const F = frame({ title: mode === 'practice' ? 'Practice' : 'Session', onClose: () => { spkStopAll(); F.close(); render(); } });
@@ -263,7 +279,7 @@ function startSession(mode) {
     if (!item.met) { // introduce a new word before testing it
       item.met = true;
       put(F.body, h('div', { class: 'kicker' }, 'New word'), wordCard(item.w), h('p', { class: 'muted small' }, 'Read the meaning and example, say it out loud, then I’ll test you.'));
-      if (S.settings.autoSpeak) say(item.w.word);
+      autoSay(item.w);
       put(F.foot, h('button', { class: 'btn primary wide', type: 'button', onclick: () => { T.queue.unshift(item); next(); } }, 'Got it — test me'));
       return;
     }
@@ -284,17 +300,17 @@ function startSession(mode) {
   }
 
   function answered(item, ex, r) {
-    const ok = !!r.ok, before = { missed: item.missed, hard: item.hard };
+    const ok = !!r.ok, before = { missed: item.missed, hard: item.hard, fails: item.fails || 0 };
     T.answered++; logToday().reviews++;
     if (ok) accept(item, r);
-    else { item.missed = true; item.hard = true; T.queue.splice(Math.min(T.queue.length, 3), 0, item); }
+    else { item.missed = true; item.hard = true; item.fails = (item.fails || 0) + 1; T.queue.splice(Math.min(T.queue.length, 3), 0, item); }
     save(); F.progress(T.doneUnits / T.total);
     const cls = !ok ? 'bad' : (r.close || r.hinted) ? 'warn' : 'good';
     const title = !ok ? 'Not quite' : r.close ? 'Almost' : r.hinted ? 'Correct (with a hint)' : 'Correct';
     put(F.body, 
       h('div', { class: 'fb ' + cls }, h('b', null, title), r.msg && h('div', null, r.msg), !ok && ex.reveal && h('div', null, 'Answer: ', h('b', null, ex.reveal))),
       wordCard(item.w, { compact: true }));
-    if (ok && S.settings.autoSpeak && ex.type !== 'dictation') say(item.w.word);
+    if (ok && ex.type !== 'dictation') autoSay(item.w);
     const btn = h('button', { class: 'btn primary wide', type: 'button', onclick: next }, 'Continue');
     // More than one word can fit a definition or a translation: let the learner overrule the checker.
     const fine = !ok && ['typed', 'fromSk', 'clozeTyped', 'colloc'].includes(ex.type) ? h('button', { class: 'btn ghost wide', style: 'margin-bottom:8px', type: 'button', onclick: () => {
@@ -310,7 +326,7 @@ function startSession(mode) {
     F.progress(1);
     const acc = T.answered ? Math.round(100 * T.correct / T.answered) : 0;
     const tough = T.results.filter(i => i.missed).map(i => i.w);
-    const nextDue = WORDS().filter(w => w.reps > 0 && w.due < inDays(2) && w.due > Date.now()).length, waiting = T.mode !== 'practice' ? WORDS().filter(isDue).length : 0;
+    const nextDue = WORDS().filter(w => w.reps > 0 && w.due < inDays(2) && w.due > Date.now()).length, plan = planSession(), more = T.mode !== 'practice' ? plan.due.length + plan.fresh.length : 0, extra = T.mode !== 'practice' && !more ? moreCount() : 0;
     if (syncOn()) syncNow(true);                                     // upload now: many people close the app on this screen
     put(F.body, 
       h('h1', null, 'Session complete'),
@@ -318,7 +334,8 @@ function startSession(mode) {
       tough.length ? h('div', { class: 'card' }, h('b', null, 'Needs another look'), h('ul', null, tough.map(w => h('li', null, h('b', null, w.word), ' — ', clip(w.def, 70))))) : h('div', { class: 'card' }, 'No misses this time.'),
       T.mode !== 'practice' && nextDue ? h('p', { class: 'muted' }, nextDue + ' word' + (nextDue > 1 ? 's are' : ' is') + ' coming up for review tomorrow.') : null);
     put(F.foot, h('div', { class: 'row' },
-      waiting ? h('button', { class: 'btn', type: 'button', onclick: () => { F.close(); startSession(mode); } }, 'Next ' + Math.min(waiting, S.settings.sessionSize) + ' reviews') : null,
+      more ? h('button', { class: 'btn', type: 'button', onclick: () => { F.close(); startSession(mode); } }, 'Next ' + more + ' word' + (more === 1 ? '' : 's')) : null,
+      extra ? h('button', { class: 'btn', type: 'button', onclick: () => { F.close(); learnMore(); } }, 'Learn ' + extra + ' more') : null,
       h('button', { class: 'btn primary', type: 'button', onclick: () => { F.close(); render(); } }, 'Done')));
   }
   next();
