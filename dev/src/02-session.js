@@ -29,7 +29,7 @@ function wordCard(w, o = {}) {
   if (w.forms.length) meta.push(['Word family', w.forms.join(', ')]);
   if (w.colls.length) meta.push(['Goes with', w.colls.join(' · ')]);
   if (w.syns.length && !o.compact) meta.push(['Similar', w.syns.join(', ')]);
-  if (w.note && !o.compact) meta.push(['My note', w.note]);
+  if (w.note && (!o.compact || o.note)) meta.push(['My note', w.note]);
   meta.forEach(([k, v]) => kids.push(h('div', { class: 'meta' }, h('b', null, k + ': '), v)));
   return h('div', { class: 'wc' }, kids);
 }
@@ -60,13 +60,14 @@ function buildTyped(o) {
     if (done || !norm(input.value)) return;
     const r = o.check(input.value);
     if (r.retry) { hintEl.textContent = r.msg; hintEl.classList.add('note'); input.select(); return; }   // a fair try, not a miss
-    done = true; input.disabled = true; if (hintBtn) hintBtn.disabled = true; checkBtn.disabled = true;
+    done = true; input.disabled = true; if (hintBtn) hintBtn.disabled = true; if (skipBtn) skipBtn.disabled = true; checkBtn.disabled = true;
     o.onSubmit(Object.assign({ hinted, answer: input.value }, r));
   };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
   const checkBtn = h('button', { class: 'btn primary', type: 'button', onclick: submit }, 'Check');
+  const skipBtn = o.skip ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (!done) { done = true; o.skip[1](); } } }, o.skip[0]) : null;
   setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 60);
-  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, input, hintEl, h('div', { class: 'row' }, hintBtn, checkBtn, o.skip ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (!done) { done = true; o.skip[1](); } } }, o.skip[0]) : null));
+  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, input, hintEl, h('div', { class: 'row' }, hintBtn, checkBtn, skipBtn));
 }
 
 const lettersHint = (word, n = 1) => word.split(' ').map(p => p.slice(0, n) + ' ' + '_ '.repeat(Math.max(0, p.length - n)).trim()).join('   ') + '  (' + word.replace(/ /g, '').length + ' letters)';
@@ -115,6 +116,35 @@ function others(w, n) {
 }
 function mcqSet(correct, wrongs) { const opts = shuffle([correct, ...wrongs]); return { opts, correct: opts.indexOf(correct) }; }
 
+// A place to tie a stubborn word to something already known. `folded` starts as a single button.
+function trickBox(w, folded) {
+  const box = h('div'), IDEAS = ['Which Slovak word does it sound like?', 'Picture one strange scene with it.', 'Who do you know that it describes?', 'When did you last need this word?'];
+  const open = () => {
+    const note = h('textarea', { class: 'inp', rows: 2, placeholder: rand(IDEAS), value: w.note });
+    const sent = h('input', { class: 'inp', placeholder: 'Your own sentence with “' + w.word + '”', autocorrect: 'off' });
+    const msg = h('div', { class: 'small muted', style: 'min-height:18px;margin-top:6px' });
+    // Saved on leaving a field as well, so tapping Continue never loses it.
+    const keep = () => {
+      const n = note.value.trim(), x = sent.value.trim(); let any = false;
+      if (n !== w.note) { w.note = n; any = true; }
+      if (x && !w.examples.some(e => norm(e) === norm(x))) {
+        if (!findInSentence(x, w.word, w.forms)) { msg.textContent = 'That sentence doesn’t contain “' + w.word + '” yet.'; return false; }
+        w.examples.unshift(x); any = true;
+      }
+      if (any) { touch(w); save(); }
+      msg.textContent = any || w.note || x ? 'Saved' : '';
+      return true;
+    };
+    note.onchange = keep; sent.onchange = keep;
+    note.oninput = sent.oninput = () => { msg.textContent = ''; };
+    box.replaceChildren(h('div', { class: 'card' }, h('b', null, 'Give it a hook'), h('p', { class: 'small muted', style: 'margin:4px 0 10px' }, 'You’ve missed this one often. A link to something you already know works better than another repetition.'),
+      note, h('div', { style: 'height:8px' }), sent, msg));
+    if (folded) setTimeout(() => { note.focus(); box.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60);
+  };
+  if (folded) box.append(h('button', { class: 'btn wide', type: 'button', onclick: open }, 'Missed often. Add a memory trick')); else open();
+  return box;
+}
+
 // "Can't listen / speak now" holds until the next session, so it is asked once, not at every word.
 const QUIET = { listen: false, speak: false };
 const autoSay = w => { if (S.settings.autoSpeak && !QUIET.listen) say(w.word); };
@@ -128,7 +158,8 @@ function pickType(item, avoid) {
   let pool;
   // A missed word only counts once it has been typed from memory: picking it from a list right after
   // seeing the answer proves little. A new word still gets one choice question on the way there.
-  if (item.missed) pool = item.progress >= item.need - 1 ? ['typed', 'clozeTyped', 'fromSk'] : ['def2word', 'meaning', 'clozeMc'];
+  if (item.recall) pool = ['typed', 'clozeTyped', 'fromSk', 'dictation'];
+  else if (item.missed) pool = item.progress >= item.need - 1 ? ['typed', 'clozeTyped', 'fromSk'] : ['def2word', 'meaning', 'clozeMc'];
   else if (item.kind === 'new') pool = item.progress === 0 ? ['meaning'] : ['clozeMc', 'def2word'];
   else if (st <= 1) pool = ['def2word', 'clozeMc', 'meaning'];
   else if (st === 2) pool = ['typed', 'clozeMc', 'dictation', 'fromSk'];
@@ -236,7 +267,7 @@ function planSession() {
   // Most overdue first; words due on the same day are picked at random, then the whole set is shuffled.
   const allDue = shuffle(live.filter(isDue)).sort((a, b) => a.due - b.due), due = shuffle(allDue.slice(0, cap));
   const lg = S.log[ymd()] || {}, left = Math.max(0, S.settings.newPerDay + (lg.extra || 0) - (lg.newSeen || 0));
-  const fresh = live.filter(isNew).sort((a, b) => a.added - b.added).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
+  const fresh = live.filter(isNew).sort(newOrder).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
   return { due, fresh, waiting: allDue.length - due.length };
 }
 // A one-day top-up: the daily limit in Settings stays as it is.
@@ -249,9 +280,10 @@ function learnMore() {
 // Weakest words first; equally weak ones in random order, so practice isn't the same ten every time.
 function weakest() { return shuffle(WORDS().filter(w => w.reps > 0)).sort((a, b) => (a.stage - b.stage) || (b.lapses - a.lapses)); }
 
-function buildQueue(mode) {
+function buildQueue(mode, only) {
   let items = [];
-  if (mode === 'practice') {
+  if (only) items = shuffle(only).slice(0, 15).map(w => ({ w, kind: 'practice', need: 1, recall: true }));
+  else if (mode === 'practice') {
     let pool = weakest();
     if (!pool.length) pool = shuffle(WORDS());                       // nothing studied yet: test the new words
     items = shuffle(pool.slice(0, 10)).map(w => ({ w, kind: 'practice', need: 1, intro: w.reps === 0 }));
@@ -262,8 +294,8 @@ function buildQueue(mode) {
   return items.map(i => Object.assign(i, { progress: 0, missed: false, hard: false, met: i.kind !== 'new' && !i.intro }));
 }
 
-function startSession(mode) {
-  const queue = buildQueue(mode);
+function startSession(mode, only) {
+  const queue = buildQueue(mode, only);
   if (!queue.length) { toast('Nothing to study yet.'); return; }
   QUIET.listen = QUIET.speak = false;
   const total = queue.reduce((n, i) => n + i.need, 0);
@@ -309,7 +341,8 @@ function startSession(mode) {
     const title = !ok ? 'Not quite' : r.close ? 'Almost' : r.hinted ? 'Correct (with a hint)' : 'Correct';
     put(F.body, 
       h('div', { class: 'fb ' + cls }, h('b', null, title), r.msg && h('div', null, r.msg), !ok && ex.reveal && h('div', null, 'Answer: ', h('b', null, ex.reveal))),
-      wordCard(item.w, { compact: true }));
+      wordCard(item.w, { compact: true, note: !ok }),
+      !ok && item.w.lapses >= 3 && !item.w.note ? trickBox(item.w, true) : null);
     if (ok && ex.type !== 'dictation') autoSay(item.w);
     const btn = h('button', { class: 'btn primary wide', type: 'button', onclick: next }, 'Continue');
     // More than one word can fit a definition or a translation: let the learner overrule the checker.

@@ -29,7 +29,7 @@
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 html.noscroll,html.noscroll body{overflow:hidden}
 button,input,textarea,select{font:inherit;color:inherit}
-#app{max-width:760px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 96px)}
+#app{max-width:760px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 150px)}
 h1{font-size:28px;line-height:1.15;margin:6px 0 2px;letter-spacing:-.02em}
 h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 4px 8px;font-weight:600}
 .sub{color:var(--muted);margin:0 0 14px}
@@ -150,12 +150,20 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .spk.mini{width:30px;height:30px;font-size:13px;vertical-align:middle}
 .wc li:has(.mini){margin:8px 0}
 
+.month{display:flex;align-items:flex-end;height:84px;margin:14px 0 4px;border-bottom:1px solid var(--line);touch-action:pan-y;cursor:pointer}
+.month i{flex:1;height:100%;display:flex;align-items:flex-end;padding:0 1px;border-radius:4px 4px 0 0}
+.month b{display:block;width:100%;background:var(--accent);border-radius:3px 3px 0 0}
+.month i.on{background:var(--accent-soft)}
+.wk{display:grid;grid-template-columns:112px 1fr 44px;gap:10px;align-items:center;margin-top:8px}
+.wk>b{text-align:right}
+.trk{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.trk i{display:block;height:100%;background:var(--accent);border-radius:4px}
+
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-12-28 23:49';
+const BUILD = '2026-12-29 00:03';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -253,6 +261,10 @@ const STAGE_DAYS = [0, 1, 3, 7, 14, 30, 60, 120];
 const isNew = w => w.reps === 0;
 const isDue = w => w.reps > 0 && w.due <= Date.now();
 const isMastered = w => w.stage >= 5;
+// Missed again and again and not yet settled: these need a memory trick, not more repetition.
+const isHard = w => w.lapses >= 4 && w.stage < 4 && w.reps > 0;
+// New words come in the order they were added, except those moved to the front by hand.
+const newOrder = (a, b) => ((b.prio || 0) - (a.prio || 0)) || (a.added - b.added);
 const inDays = n => { const d = new Date(startOfToday()); d.setDate(d.getDate() + n); return d.getTime(); };   // calendar days, safe across clock changes
 
 function applyGrade(item) {
@@ -613,7 +625,7 @@ function wordCard(w, o = {}) {
   if (w.forms.length) meta.push(['Word family', w.forms.join(', ')]);
   if (w.colls.length) meta.push(['Goes with', w.colls.join(' · ')]);
   if (w.syns.length && !o.compact) meta.push(['Similar', w.syns.join(', ')]);
-  if (w.note && !o.compact) meta.push(['My note', w.note]);
+  if (w.note && (!o.compact || o.note)) meta.push(['My note', w.note]);
   meta.forEach(([k, v]) => kids.push(h('div', { class: 'meta' }, h('b', null, k + ': '), v)));
   return h('div', { class: 'wc' }, kids);
 }
@@ -644,13 +656,14 @@ function buildTyped(o) {
     if (done || !norm(input.value)) return;
     const r = o.check(input.value);
     if (r.retry) { hintEl.textContent = r.msg; hintEl.classList.add('note'); input.select(); return; }   // a fair try, not a miss
-    done = true; input.disabled = true; if (hintBtn) hintBtn.disabled = true; checkBtn.disabled = true;
+    done = true; input.disabled = true; if (hintBtn) hintBtn.disabled = true; if (skipBtn) skipBtn.disabled = true; checkBtn.disabled = true;
     o.onSubmit(Object.assign({ hinted, answer: input.value }, r));
   };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
   const checkBtn = h('button', { class: 'btn primary', type: 'button', onclick: submit }, 'Check');
+  const skipBtn = o.skip ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (!done) { done = true; o.skip[1](); } } }, o.skip[0]) : null;
   setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 60);
-  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, input, hintEl, h('div', { class: 'row' }, hintBtn, checkBtn, o.skip ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (!done) { done = true; o.skip[1](); } } }, o.skip[0]) : null));
+  return h('div', { class: 'ex' }, o.kicker && h('div', { class: 'kicker' }, o.kicker), o.prompt, input, hintEl, h('div', { class: 'row' }, hintBtn, checkBtn, skipBtn));
 }
 
 const lettersHint = (word, n = 1) => word.split(' ').map(p => p.slice(0, n) + ' ' + '_ '.repeat(Math.max(0, p.length - n)).trim()).join('   ') + '  (' + word.replace(/ /g, '').length + ' letters)';
@@ -699,6 +712,35 @@ function others(w, n) {
 }
 function mcqSet(correct, wrongs) { const opts = shuffle([correct, ...wrongs]); return { opts, correct: opts.indexOf(correct) }; }
 
+// A place to tie a stubborn word to something already known. `folded` starts as a single button.
+function trickBox(w, folded) {
+  const box = h('div'), IDEAS = ['Which Slovak word does it sound like?', 'Picture one strange scene with it.', 'Who do you know that it describes?', 'When did you last need this word?'];
+  const open = () => {
+    const note = h('textarea', { class: 'inp', rows: 2, placeholder: rand(IDEAS), value: w.note });
+    const sent = h('input', { class: 'inp', placeholder: 'Your own sentence with “' + w.word + '”', autocorrect: 'off' });
+    const msg = h('div', { class: 'small muted', style: 'min-height:18px;margin-top:6px' });
+    // Saved on leaving a field as well, so tapping Continue never loses it.
+    const keep = () => {
+      const n = note.value.trim(), x = sent.value.trim(); let any = false;
+      if (n !== w.note) { w.note = n; any = true; }
+      if (x && !w.examples.some(e => norm(e) === norm(x))) {
+        if (!findInSentence(x, w.word, w.forms)) { msg.textContent = 'That sentence doesn’t contain “' + w.word + '” yet.'; return false; }
+        w.examples.unshift(x); any = true;
+      }
+      if (any) { touch(w); save(); }
+      msg.textContent = any || w.note || x ? 'Saved' : '';
+      return true;
+    };
+    note.onchange = keep; sent.onchange = keep;
+    note.oninput = sent.oninput = () => { msg.textContent = ''; };
+    box.replaceChildren(h('div', { class: 'card' }, h('b', null, 'Give it a hook'), h('p', { class: 'small muted', style: 'margin:4px 0 10px' }, 'You’ve missed this one often. A link to something you already know works better than another repetition.'),
+      note, h('div', { style: 'height:8px' }), sent, msg));
+    if (folded) setTimeout(() => { note.focus(); box.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60);
+  };
+  if (folded) box.append(h('button', { class: 'btn wide', type: 'button', onclick: open }, 'Missed often. Add a memory trick')); else open();
+  return box;
+}
+
 // "Can't listen / speak now" holds until the next session, so it is asked once, not at every word.
 const QUIET = { listen: false, speak: false };
 const autoSay = w => { if (S.settings.autoSpeak && !QUIET.listen) say(w.word); };
@@ -712,7 +754,8 @@ function pickType(item, avoid) {
   let pool;
   // A missed word only counts once it has been typed from memory: picking it from a list right after
   // seeing the answer proves little. A new word still gets one choice question on the way there.
-  if (item.missed) pool = item.progress >= item.need - 1 ? ['typed', 'clozeTyped', 'fromSk'] : ['def2word', 'meaning', 'clozeMc'];
+  if (item.recall) pool = ['typed', 'clozeTyped', 'fromSk', 'dictation'];
+  else if (item.missed) pool = item.progress >= item.need - 1 ? ['typed', 'clozeTyped', 'fromSk'] : ['def2word', 'meaning', 'clozeMc'];
   else if (item.kind === 'new') pool = item.progress === 0 ? ['meaning'] : ['clozeMc', 'def2word'];
   else if (st <= 1) pool = ['def2word', 'clozeMc', 'meaning'];
   else if (st === 2) pool = ['typed', 'clozeMc', 'dictation', 'fromSk'];
@@ -820,7 +863,7 @@ function planSession() {
   // Most overdue first; words due on the same day are picked at random, then the whole set is shuffled.
   const allDue = shuffle(live.filter(isDue)).sort((a, b) => a.due - b.due), due = shuffle(allDue.slice(0, cap));
   const lg = S.log[ymd()] || {}, left = Math.max(0, S.settings.newPerDay + (lg.extra || 0) - (lg.newSeen || 0));
-  const fresh = live.filter(isNew).sort((a, b) => a.added - b.added).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
+  const fresh = live.filter(isNew).sort(newOrder).slice(0, Math.min(left, Math.max(0, cap - due.length) + 3));
   return { due, fresh, waiting: allDue.length - due.length };
 }
 // A one-day top-up: the daily limit in Settings stays as it is.
@@ -833,9 +876,10 @@ function learnMore() {
 // Weakest words first; equally weak ones in random order, so practice isn't the same ten every time.
 function weakest() { return shuffle(WORDS().filter(w => w.reps > 0)).sort((a, b) => (a.stage - b.stage) || (b.lapses - a.lapses)); }
 
-function buildQueue(mode) {
+function buildQueue(mode, only) {
   let items = [];
-  if (mode === 'practice') {
+  if (only) items = shuffle(only).slice(0, 15).map(w => ({ w, kind: 'practice', need: 1, recall: true }));
+  else if (mode === 'practice') {
     let pool = weakest();
     if (!pool.length) pool = shuffle(WORDS());                       // nothing studied yet: test the new words
     items = shuffle(pool.slice(0, 10)).map(w => ({ w, kind: 'practice', need: 1, intro: w.reps === 0 }));
@@ -846,8 +890,8 @@ function buildQueue(mode) {
   return items.map(i => Object.assign(i, { progress: 0, missed: false, hard: false, met: i.kind !== 'new' && !i.intro }));
 }
 
-function startSession(mode) {
-  const queue = buildQueue(mode);
+function startSession(mode, only) {
+  const queue = buildQueue(mode, only);
   if (!queue.length) { toast('Nothing to study yet.'); return; }
   QUIET.listen = QUIET.speak = false;
   const total = queue.reduce((n, i) => n + i.need, 0);
@@ -893,7 +937,8 @@ function startSession(mode) {
     const title = !ok ? 'Not quite' : r.close ? 'Almost' : r.hinted ? 'Correct (with a hint)' : 'Correct';
     put(F.body, 
       h('div', { class: 'fb ' + cls }, h('b', null, title), r.msg && h('div', null, r.msg), !ok && ex.reveal && h('div', null, 'Answer: ', h('b', null, ex.reveal))),
-      wordCard(item.w, { compact: true }));
+      wordCard(item.w, { compact: true, note: !ok }),
+      !ok && item.w.lapses >= 3 && !item.w.note ? trickBox(item.w, true) : null);
     if (ok && ex.type !== 'dictation') autoSay(item.w);
     const btn = h('button', { class: 'btn primary wide', type: 'button', onclick: next }, 'Continue');
     // More than one word can fit a definition or a translation: let the learner overrule the checker.
@@ -967,18 +1012,24 @@ function chipField(label, arr, suggestions, placeholder, long) {
 function openWordPage(w) {
   const day = t => new Date(t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
   const days = Math.round((new Date(w.due).setHours(0, 0, 0, 0) - startOfToday()) / DAY);
-  let when;
+  let when, ahead = 0;
   if (isNew(w)) {
-    const at = WORDS().filter(isNew).sort((a, b) => a.added - b.added).indexOf(w);
+    const at = WORDS().filter(isNew).sort(newOrder).indexOf(w);
+    ahead = at;
     when = ['Not studied yet', at > 0 ? at + ' word' + (at === 1 ? '' : 's') + ' before it' : 'Next in line'];
   } else when = ['Next review', isDue(w) ? 'Due now' : day(w.due) + (days === 1 ? ' (tomorrow)' : days > 1 ? ' (in ' + days + ' days)' : '')];
   const line = (k, v) => h('div', { class: 'sw' }, h('span', { class: 'muted' }, k), v);
   const ref = openSheet('Word', h('div', null, wordCard(w, { play: true }),
+    isHard(w) ? trickBox(w) : null,
     h('div', { class: 'card', style: 'padding:4px 16px' },
       line(when[0], h('b', null, when[1])),
       line('Level', h('div', { class: 'dots', title: 'Level ' + w.stage + ' of 7' }, [1, 2, 3, 4, 5, 6, 7].map(i => h('i', { class: i <= w.stage ? 'f' : '' })))),
       w.reps ? line('Reviewed', h('b', null, w.reps + '×' + (w.lapses ? ', missed ' + w.lapses + '×' : ''))) : null,
       line('Added', h('span', null, day(w.added)))),
+    ahead > 0 ? h('button', { class: 'btn primary wide', type: 'button', onclick: () => {
+      w.prio = Date.now(); touch(w); save(); ref.close(); render(); openWordPage(w);
+      toast(planSession().fresh.includes(w) ? '“' + w.word + '” is in your next session' : 'First in line tomorrow, or use “Learn more today”');
+    } }, 'Learn this next') : null,
     h('div', { class: 'savebar' }, h('button', { class: 'btn wide', type: 'button', onclick: () => { ref.close(); openWordSheet(w, () => { if (!w.deleted) openWordPage(w); }); } }, 'Edit'))));
 }
 
@@ -1178,6 +1229,34 @@ function nextSteps(lg) {
   return rows.length ? h('div', null, h('h2', null, 'Next, if you have a few minutes'), h('div', { class: 'card', style: 'padding:4px 12px' }, rows)) : null;
 }
 
+function hardCard(live) {
+  const n = live.filter(isHard).length;
+  return n ? h('div', { class: 'card', style: 'cursor:pointer', onclick: () => { UI.tab = 'words'; UI.filter = 'hard'; render(); window.scrollTo(0, 0); } }, h('div', { class: 'row sp' }, h('div', { class: 'grow' }, h('b', null, n + ' hard word' + (n === 1 ? '' : 's')), h('div', { class: 'small muted' }, 'You keep missing ' + (n === 1 ? 'it' : 'these') + '. Add a memory trick or practise.')), h('span', { class: 'muted' }, '›'))) : null;
+}
+// The last 30 days: one bar per day, then accuracy week by week.
+function monthCard() {
+  const days = Array.from({ length: 30 }, (_, i) => { const t = inDays(i - 29), l = S.log[ymd(new Date(t))] || {}; return { t, n: (l.reviews || 0) + (l.speak || 0), r: l.reviews || 0, c: l.correct || 0, w: l.newSeen || 0, s: l.speak || 0 }; });
+  const on = days.filter(d => d.n).length;
+  if (on < 2) return null;                                            // nothing to compare yet
+  const max = Math.max(...days.map(d => d.n)), short = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const sum = k => days.reduce((a, d) => a + d[k], 0);
+  const info = h('div', { class: 'small muted', 'aria-live': 'polite', style: 'min-height:20px;margin-top:8px' }, 'Busiest day: ' + max + '. Tap a day for details.');
+  const bars = days.map(d => h('i', null, h('b', { style: 'height:' + (d.n ? Math.max(6, 100 * d.n / max) : 0) + '%' })));
+  const show = i => {
+    const d = days[i]; bars.forEach((b, j) => b.classList.toggle('on', j === i));
+    info.textContent = new Date(d.t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) + ': ' + (d.n ? [d.r && d.r + ' answers, ' + Math.round(100 * d.c / d.r) + '% right', d.w && d.w + ' new', d.s && d.s + ' spoken'].filter(Boolean).join(' · ') : 'no practice');
+  };
+  const at = e => { const r = chart.getBoundingClientRect(); show(Math.max(0, Math.min(29, Math.floor(30 * (e.clientX - r.left) / r.width)))); };
+  const chart = h('div', { class: 'month', role: 'img', 'aria-label': on + ' of the last 30 days practised, up to ' + max + ' exercises a day', onpointerdown: at, onpointermove: e => { if (e.pointerType === 'mouse' || e.buttons) at(e); } }, bars);
+  const weeks = [['Last 7 days', 23], ['1 week earlier', 16], ['2 weeks earlier', 9], ['3 weeks earlier', 2]].map(([name, from]) => {
+    const d = days.slice(from, from + 7), r = d.reduce((a, x) => a + x.r, 0); return { name, r, p: r ? Math.round(100 * d.reduce((a, x) => a + x.c, 0) / r) : null };
+  }).filter(x => x.r);
+  return h('div', { class: 'card' }, h('b', null, 'Last 30 days'),
+    h('div', { class: 'small muted' }, 'Practised on ' + on + ' of 30 days · ' + sum('w') + ' new words · ' + sum('n') + ' exercises'),
+    chart, h('div', { class: 'row sp small muted' }, h('span', null, short(days[0].t)), h('span', null, 'Today')), info,
+    weeks.length > 1 ? h('div', { style: 'margin-top:12px' }, h('b', null, 'Right answers'), weeks.map(x => h('div', { class: 'wk' }, h('span', { class: 'small muted' }, x.name), h('div', { class: 'trk' }, h('i', { style: 'width:' + x.p + '%' })), h('b', null, x.p + '%')))) : null);
+}
+
 function viewToday() {
   const now = Date.now(), lg = S.log[ymd()] || { reviews: 0, correct: 0, newSeen: 0 };
   const live = WORDS(), plan = planSession(), due = plan.due.length, newToday = plan.fresh.length, fresh = live.filter(isNew).length;
@@ -1202,19 +1281,22 @@ function viewToday() {
   const tomorrow = live.filter(w => w.reps > 0 && w.due > now && w.due < inDays(2)).length;
   return h('div', null, h('h1', null, 'Today'), h('p', { class: 'sub' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
     hero,
-    live.length && !todo ? nextSteps(lg) : null,
+    hardCard(live), live.length && !todo ? nextSteps(lg) : null,
     live.length && todo > 0 ? h('div', { class: 'row', style: 'margin-bottom:12px' },
       h('button', { class: 'btn wide', type: 'button', onclick: () => startSession('practice') }, 'Test me now (extra practice)')) : null,
     h('div', { class: 'stats' }, [[streak(), 'day streak'], [lg.reviews, 'answers today'], [acc, 'accuracy'], [live.length, 'words']].map(([a, b]) => h('div', { class: 'stat' }, h('b', null, a), h('span', null, b)))),
     live.length ? h('div', { class: 'card' }, h('b', null, 'Your learning ladder'),
       h('div', { class: 'ladder' }, g.map(x => h('i', { style: 'width:' + (100 * x.k / live.length) + '%;background:' + x.c }))),
       h('div', { class: 'legend' }, g.map(x => h('span', { style: '--c:' + x.c }, x.n + ' ' + x.k))),
-      tomorrow ? h('p', { class: 'small muted', style: 'margin-bottom:0' }, tomorrow + ' review' + (tomorrow > 1 ? 's' : '') + ' scheduled for tomorrow.') : null) : null);
+      tomorrow ? h('p', { class: 'small muted', style: 'margin-bottom:0' }, tomorrow + ' review' + (tomorrow > 1 ? 's' : '') + ' scheduled for tomorrow.') : null) : null,
+    monthCard());
 }
 
 function viewWords() {
-  const filters = [['all', 'All'], ['due', 'Due'], ['new', 'New'], ['learning', 'Learning'], ['mastered', 'Mastered']];
-  const match = w => UI.filter === 'all' || (UI.filter === 'due' && isDue(w)) || (UI.filter === 'new' && isNew(w)) || (UI.filter === 'learning' && !isNew(w) && !isMastered(w)) || (UI.filter === 'mastered' && isMastered(w));
+  const hard = WORDS().filter(isHard);
+  if (UI.filter === 'hard' && !hard.length) UI.filter = 'all';
+  const filters = [['all', 'All'], ...(hard.length ? [['hard', 'Hard ' + hard.length]] : []), ['due', 'Due'], ['new', 'New'], ['learning', 'Learning'], ['mastered', 'Mastered']];
+  const match = w => UI.filter === 'all' || (UI.filter === 'hard' && isHard(w)) || (UI.filter === 'due' && isDue(w)) || (UI.filter === 'new' && isNew(w)) || (UI.filter === 'learning' && !isNew(w) && !isMastered(w)) || (UI.filter === 'mastered' && isMastered(w));
   const box = h('div');
   const draw = () => {
     const q = norm(UI.q);
@@ -1229,7 +1311,9 @@ function viewWords() {
   const search = h('input', { class: 'inp', type: 'search', placeholder: 'Search in English or Slovak', autocapitalize: 'none', autocorrect: 'off', value: UI.q, oninput: e => { UI.q = e.target.value; draw(); }, id: 'wsearch' });
   draw();
   return h('div', null, h('div', { class: 'row sp' }, h('h1', null, 'Words'), h('button', { class: 'btn', type: 'button', onclick: openListSheet }, 'Add a list')), h('p', { class: 'sub' }, WORDS().length + ' words'),
-    search, h('div', { class: 'chips', style: 'margin:10px 0' }, filters.map(([k, l]) => h('button', { type: 'button', class: 'chip' + (UI.filter === k ? ' on' : ''), onclick: () => { UI.filter = k; render(); } }, l))), box);
+    search, h('div', { class: 'chips', style: 'margin:10px 0' }, filters.map(([k, l]) => h('button', { type: 'button', class: 'chip' + (UI.filter === k ? ' on' : ''), onclick: () => { UI.filter = k; render(); } }, l))),
+    UI.filter === 'hard' ? h('div', { class: 'card' }, h('p', { class: 'small muted', style: 'margin:0 0 10px' }, 'Missed at least 4 times. Open a word to give it a memory trick. It leaves this list at level 4.'),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => startSession('practice', WORDS().filter(isHard)) }, 'Practise ' + (hard.length > 15 ? '15 of them' : hard.length === 1 ? 'it' : 'all ' + hard.length))) : null, box);
 }
 
 function viewMore() {

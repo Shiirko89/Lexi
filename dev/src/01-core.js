@@ -95,6 +95,10 @@ const STAGE_DAYS = [0, 1, 3, 7, 14, 30, 60, 120];
 const isNew = w => w.reps === 0;
 const isDue = w => w.reps > 0 && w.due <= Date.now();
 const isMastered = w => w.stage >= 5;
+// Missed again and again and not yet settled: these need a memory trick, not more repetition.
+const isHard = w => w.lapses >= 4 && w.stage < 4 && w.reps > 0;
+// New words come in the order they were added, except those moved to the front by hand.
+const newOrder = (a, b) => ((b.prio || 0) - (a.prio || 0)) || (a.added - b.added);
 const inDays = n => { const d = new Date(startOfToday()); d.setDate(d.getDate() + n); return d.getTime(); };   // calendar days, safe across clock changes
 
 function applyGrade(item) {
