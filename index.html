@@ -81,7 +81,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .tabbar button.on{color:var(--accent)}
 .tabbar svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .fab{position:fixed;right:max(18px,calc(50% - 362px));bottom:calc(env(safe-area-inset-bottom) + 78px);width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--on);font-size:30px;line-height:1;box-shadow:0 6px 18px rgba(67,56,202,.4);z-index:19;cursor:pointer}
-.sheet-wrap{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.sheet-wrap{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:70;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:760px;max-height:94vh;max-height:94dvh;overflow:auto;border-radius:22px 22px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 24px);-webkit-overflow-scrolling:touch}
 .sheet .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;position:sticky;top:-16px;background:var(--bg);padding:8px 0;z-index:2}
 .sheet .top h3{margin:0;font-size:18px}
@@ -158,13 +158,14 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .wk>b{text-align:right}
 .trk{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.trk i{display:block;height:100%;background:var(--accent);border-radius:4px}
 .okay{color:var(--good);margin-top:2px}
+.cue{font-size:16px;color:var(--muted);margin:-4px 0 14px}.cue b{color:var(--ink)}
 
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script>
-const BUILD = '2026-12-29 00:10';
+const BUILD = '2026-12-29 23:53';
 'use strict';
 /* Lexi — vocabulary + grammar trainer. Single page, no dependencies. */
 
@@ -393,6 +394,11 @@ function plain(s) {
   try { return (new DOMParser().parseFromString(String(s), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim(); }
   catch (e) { return String(s).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); }
 }
+// "to fret a guitar" is a phrase, not a sentence: too little context to guess a missing word from.
+function fullSentence(s) {
+  const n = s.trim().split(/\s+/).length, ended = /[.!?…]["”’']?$/.test(s.trim());
+  return ended ? n >= 4 : n >= 5 && !/^to\s/i.test(s);
+}
 function usableExample(sentence, word, forms) {
   const t = plain(sentence);
   if (t.length < 15 || t.length > 170) return '';
@@ -412,7 +418,7 @@ function scoreMeaning(m, i, modalPos, word) {
   if (d.length > 150) n += 2;
   if (modalPos && m.pos && m.pos !== modalPos) n += 4;
   if (m.both) n -= 1.5;   // both sources list this sense
-  if (m.ex) n -= 1.5;
+  if (m.ex) n -= fullSentence(m.ex) ? 1.5 : 0.3;
   return n;
 }
 
@@ -499,15 +505,23 @@ async function wikipediaExamples(word, forms) {
   return [...new Set(found)].sort((a, b) => a.length - b.length).slice(0, 3);
 }
 
-async function lookupWord(word) {
+// Examples that belong to one meaning. Sentences for other meanings are only ever offered, never filled in.
+function examplesFor(m, lu) {
+  const own = (m.exs || []).slice().sort((a, b) => fullSentence(b) - fullSentence(a));
+  if (own.length) return own.slice(0, 2);
+  return lu.senses === 1 ? lu.examples.slice(0, 2) : [];
+}
+
+// `light` asks the two dictionaries only: enough to check examples, and kind to the free services.
+async function lookupWord(word, light) {
   const w = word.trim().toLowerCase(), enc = encodeURIComponent(w);
   const stem = encodeURIComponent(w.length <= 4 ? w : w.slice(0, Math.max(4, w.length - 2)));
-  const single = !/\s/.test(w);
+  const single = !light && !/\s/.test(w);
   const [dict, wik, wtext, mm, fam, adj, fol, pre] = await Promise.all([
     getJSON('https://api.dictionaryapi.dev/api/v2/entries/en/' + enc),
     getJSON('https://en.wiktionary.org/api/rest_v1/page/definition/' + enc),
-    getJSON('https://en.wiktionary.org/w/api.php?action=parse&format=json&formatversion=2&origin=*&prop=wikitext&page=' + enc, 8000),
-    getJSON('https://api.mymemory.translated.net/get?langpair=en%7Csk&q=' + enc, 8000),
+    light ? null : getJSON('https://en.wiktionary.org/w/api.php?action=parse&format=json&formatversion=2&origin=*&prop=wikitext&page=' + enc, 8000),
+    light ? null : getJSON('https://api.mymemory.translated.net/get?langpair=en%7Csk&q=' + enc, 8000),
     single ? getJSON('https://api.datamuse.com/words?max=25&sp=' + stem + '*') : null,
     single ? getJSON('https://api.datamuse.com/words?max=5&rel_jjb=' + enc) : null,
     single ? getJSON('https://api.datamuse.com/words?max=8&rel_bga=' + enc) : null,
@@ -517,15 +531,15 @@ async function lookupWord(word) {
   if (Array.isArray(fam)) out.forms = fam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= w.length + 7).slice(0, 10);
   const byDef = new Map(), posCount = {}, seenEx = new Set(), rawEx = [];
   let lemma = '';
-  const addMeaning = (src, pos, def, ex) => {
+  const addMeaning = (src, pos, def, exs, raw) => {
     def = plain(def).replace(/^[\s;,—-]+/, '').replace(/[\s:;,]+$/, '');
     if (!def || def.length > 220) return;
     if (!lemma) lemma = formOf(def, w);     // checked before the cap: "run" has more senses than we keep
     pos = (pos || '').toLowerCase();
     if (pos) posCount[pos] = (posCount[pos] || 0) + 1;     // counted before dedupe: agreement across sources matters
     const k = norm(def).slice(0, 40), prev = byDef.get(k);
-    if (prev) { if (prev.src !== src) prev.both = true; if (!prev.ex && ex) prev.ex = ex; return; }
-    const m = { src, pos, def, ex: ex || '' };
+    if (prev) { if (prev.src !== src) prev.both = true; prev.raw.push(...raw); exs.forEach(e => { if (!prev.exs.some(x => norm(x) === norm(e))) prev.exs.push(e); }); prev.ex = prev.exs.find(fullSentence) || prev.exs[0] || ''; return; }
+    const m = { src, pos, def, exs: exs.slice(), raw: raw.slice(), ex: exs.find(fullSentence) || exs[0] || '' };
     byDef.set(k, m);
     if (out.meanings.length < 12) out.meanings.push(m);
   };
@@ -545,7 +559,7 @@ async function lookupWord(word) {
         for (const d of m.definitions || []) {
           (d.synonyms || []).forEach(x => syn.add(x));
           const ex = usableExample(d.example || '', w, out.forms);
-          addMeaning('dict', m.partOfSpeech, d.definition, ex);
+          addMeaning('dict', m.partOfSpeech, d.definition, ex ? [ex] : [], d.example ? [plain(d.example)] : []);
           if (d.example) addEx(d.example);
         }
       }
@@ -556,13 +570,16 @@ async function lookupWord(word) {
     out.found = true;
     for (const sec of wik.en) for (const d of sec.definitions || []) {
       const exs = (d.examples || []).map(x => usableExample(x, w, out.forms)).filter(Boolean);
-      addMeaning('wik', sec.partOfSpeech, d.definition, exs[0] || '');
+      addMeaning('wik', sec.partOfSpeech, d.definition, exs, (d.examples || []).map(plain));
       (d.examples || []).forEach(addEx);
     }
   }
   const modalPos = Object.keys(posCount).sort((a, b) => posCount[b] - posCount[a])[0] || '';
   out.meanings.forEach((m, i) => { m._s = scoreMeaning(m, i, modalPos, w); });
   out.meanings.sort((a, b) => a._s - b._s);
+  out.all = [...byDef.values()];
+  out.senses = out.all.filter(m => !FORM_OF.test(m.def)).length;
+  if (light) return out;
   out.examples = out.examples.sort((a, b) => a.length - b.length).slice(0, 6);
   out.lemma = lemma || baseForm(w, out.forms);
   const colls = [];
@@ -679,8 +696,10 @@ function checkText(ans, expected, base, w) {
 }
 
 // ===== vocabulary exercises =====
+// Many words fit most gaps, so a gap question always says which meaning it wants.
+const gapCue = w => h('div', { class: 'cue' }, h('b', null, w.sk.length ? 'Slovak: ' : 'Meaning: '), w.sk.length ? w.sk.join(', ') : clip(maskWord(w.def, w), 110));
 function clozeFor(w, baseOnly) {
-  for (const s of shuffle(w.examples)) {
+  for (const s of shuffle(w.examples.filter(fullSentence))) {
     const c = findInSentence(s, w.word, w.forms);
     if (c && (!baseOnly || norm(c.match) === norm(w.word))) return c;
   }
@@ -697,7 +716,7 @@ function formsFor(w) {
   if (/\s/.test(w.word)) return null;
   const fam = [...new Set([w.word, ...w.forms].map(x => x.toLowerCase()))].filter(x => !/\s/.test(x));
   if (fam.length < 2) return null;
-  for (const s of shuffle(w.examples)) {
+  for (const s of shuffle(w.examples.filter(fullSentence))) {
     const c = findInSentence(s, w.word, w.forms);
     if (c && fam.includes(c.match.toLowerCase())) {
       const opts = shuffle([c.match.toLowerCase(), ...shuffle(fam.filter(x => x !== c.match.toLowerCase())).slice(0, 3)]);
@@ -786,11 +805,11 @@ function makeExercise(item, submit, avoid) {
       return { type, reveal: w.word, node: buildMcq({ kicker: 'Which word fits?', prompt: h('div', { class: 'prompt' }, w.pos ? '(' + w.pos + ') ' : '', maskWord(w.def, w)), options: m.opts, correct: m.correct, onSubmit: submit }) };
     }
     case 'clozeMc': {
-      const c = clozeFor(w, true), m = mcqSet(w.word, others(w, 3).map(x => x.word)), prompt = sentenceNode(c);
+      const c = clozeFor(w, true), m = mcqSet(w.word, others(w, 3).map(x => x.word)), prompt = h('div', null, sentenceNode(c), gapCue(w));
       return { type, reveal: w.word, node: buildMcq({ kicker: 'Fill the gap', prompt, options: m.opts, correct: m.correct, onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = w.word; b.classList.add('filled'); } } }) };
     }
     case 'clozeTyped': {
-      const c = clozeFor(w), prompt = h('div', null, sentenceNode(c), h('div', { class: 'small muted' }, w.pos ? w.pos + ' · ' : '', 'use the right form'));
+      const c = clozeFor(w), prompt = h('div', null, sentenceNode(c), gapCue(w), h('div', { class: 'small muted' }, w.pos ? w.pos + ' · ' : '', 'use the right form'));
       return { type, reveal: c.match, node: buildTyped({ kicker: 'Fill the gap', prompt, preHint: pre(c.match), hint: () => lettersHint(c.match), check: v => checkText(v, c.match, w.word, w), onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = c.match; b.classList.add('filled'); } } }) };
     }
     case 'fromSk': {
@@ -936,9 +955,11 @@ function startSession(mode, only) {
     save(); F.progress(T.doneUnits / T.total);
     const cls = !ok ? 'bad' : (r.close || r.hinted) ? 'warn' : 'good';
     const title = !ok ? 'Not quite' : r.close ? 'Almost' : r.hinted ? 'Correct (with a hint)' : 'Correct';
+    const card = h('div', null, wordCard(item.w, { compact: true, note: !ok }));
     put(F.body, 
       h('div', { class: 'fb ' + cls }, h('b', null, title), r.msg && h('div', null, r.msg), !ok && ex.reveal && h('div', null, 'Answer: ', h('b', null, ex.reveal))),
-      wordCard(item.w, { compact: true, note: !ok }),
+      card,
+      !ok ? h('button', { class: 'btn ghost wide', style: 'margin-bottom:10px', type: 'button', onclick: () => openWordSheet(item.w, () => card.replaceChildren(wordCard(item.w, { compact: true, note: true })), true) }, 'Wrong meaning? Change it') : null,
       !ok && item.w.lapses >= 3 && !item.w.note ? trickBox(item.w, true) : null);
     if (ok && ex.type !== 'dictation') autoSay(item.w);
     const btn = h('button', { class: 'btn primary wide', type: 'button', onclick: next }, 'Continue');
@@ -978,7 +999,7 @@ function toast(msg) {
 }
 function openSheet(title, content, onClose, keepOpen) {
   const wrap = h('div', { class: 'sheet-wrap' });
-  const close = () => { wrap.remove(); document.documentElement.classList.remove('noscroll'); onClose && onClose(); };
+  const close = () => { wrap.remove(); document.documentElement.classList.toggle('noscroll', !!document.querySelector('.full,.sheet-wrap')); onClose && onClose(); };
   wrap.addEventListener('click', e => { if (e.target === wrap && !(keepOpen && keepOpen())) close(); });
   wrap.append(h('div', { class: 'sheet' }, h('div', { class: 'top' }, h('h3', null, title), h('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Close')), content));
   document.body.append(wrap); document.documentElement.classList.add('noscroll');
@@ -1031,10 +1052,10 @@ function openWordPage(w) {
       w.prio = Date.now(); touch(w); save(); ref.close(); render(); openWordPage(w);
       toast(planSession().fresh.includes(w) ? '“' + w.word + '” is in your next session' : 'First in line tomorrow, or use “Learn more today”');
     } }, 'Learn this next') : null,
-    h('div', { class: 'savebar' }, h('button', { class: 'btn wide', type: 'button', onclick: () => { ref.close(); openWordSheet(w, () => { if (!w.deleted) openWordPage(w); }); } }, 'Edit'))));
+    h('div', { class: 'savebar' }, ['Change meaning', 'Edit'].map((t, i) => h('button', { class: 'btn grow', type: 'button', onclick: () => { ref.close(); openWordSheet(w, () => { if (!w.deleted) openWordPage(w); }, i === 0); } }, t)))));
 }
 
-function openWordSheet(existing, back) {
+function openWordSheet(existing, back, lookNow) {
   const d = existing ? JSON.parse(JSON.stringify(existing)) : newWord({});
   let lu = null, luWord = '', seq = 0, closed = false;
   const sheetRef = {};
@@ -1063,10 +1084,20 @@ function openWordSheet(existing, back) {
   const colls = chipField('Common phrases / collocations', d.colls, () => (lu ? lu.colls : []), 'e.g. make a decision');
   const syns = chipField('Similar words', d.syns, () => (lu ? lu.syns : []), 'synonyms');
 
+  // Dictionary sentences follow the chosen meaning; sentences you wrote yourself always stay.
+  function fillExamples(m) {
+    const fromBook = new Set(lu.all.flatMap(x => x.raw).concat(lu.examples).map(norm));
+    const mine = d.examples.filter(x => !fromBook.has(norm(x)));
+    d.examples.splice(0, d.examples.length, ...mine, ...examplesFor(m, lu));
+    exChips.redraw();
+    exNote.textContent = d.examples.some(fullSentence) ? (lu.wikiEx && !m.exs.length ? 'Taken from Wikipedia — check it sounds natural, or replace it with your own.' : '')
+      : lu.examples.length ? 'No full sentence for this meaning. The suggestions may use another meaning, so check before adding one, or write your own.'
+      : 'No example found online. Write one yourself — gap-fill exercises need it.';
+  }
   function pick(m) {
     d.def = m.def; d.pos = m.pos || d.pos; defIn.value = d.def; posIn.value = d.pos;
     clearErr();
-    if (m.ex && !d.examples.some(x => norm(x) === norm(m.ex))) { d.examples.push(m.ex); exChips.redraw(); }
+    fillExamples(m);
     drawMeanings();
   }
   function drawMeanings() {
@@ -1074,7 +1105,7 @@ function openWordSheet(existing, back) {
     if (!lu || !lu.meanings.length) return;
     put(meanings, h('div', { class: 'sugg-title' }, lu.meanings.length > 1 ? 'Dictionary meanings — tap another one to use it instead' : 'Dictionary meaning'),
       lu.meanings.map(m => h('div', { class: 'card pickable' + (norm(m.def) === norm(d.def) ? ' sel' : ''), onclick: () => pick(m) },
-        h('span', { class: 'pill' }, m.pos || '—'), ' ', m.def)));
+        h('span', { class: 'pill' }, m.pos || '—'), ' ', m.def, m.ex ? h('div', { class: 'small muted', style: 'margin-top:4px' }, '“' + m.ex + '”') : null)));
   }
 
   async function doLookup() {
@@ -1088,9 +1119,8 @@ function openWordSheet(existing, back) {
     else status.textContent = 'Found it. Pick a meaning and tick what you want to keep.';
     if (lu.ipa && !d.ipa) { d.ipa = lu.ipa; ipaIn.value = d.ipa; }
     if (lu.meanings.length && !d.def) pick(lu.meanings[0]);
-    lu.examples.slice(0, 2).forEach(e => { if (!d.examples.some(x => norm(x) === norm(e))) d.examples.push(e); });
-    exNote.textContent = !d.examples.length ? 'No example found online. Write one yourself — gap-fill exercises need it.'
-      : lu.wikiEx ? 'Taken from Wikipedia — check it sounds natural, or replace it with your own.' : '';
+    else if (d.def && !d.examples.length) { const m = lu.meanings.find(x => norm(x.def) === norm(d.def)); if (m) fillExamples(m); }
+    if (!lu.meanings.length) exNote.textContent = d.examples.length ? '' : 'No example found online. Write one yourself — gap-fill exercises need it.';
     if (!d.pattern && lu.patterns.length) { d.pattern = lu.patterns[0]; patIn.value = d.pattern; }
     lemmaNote.replaceChildren();
     if (lu.lemma) put(lemmaNote, h('div', { class: 'fb warn', style: 'margin:6px 0' },
@@ -1150,6 +1180,7 @@ function openWordSheet(existing, back) {
       saveBtn));
   Object.assign(sheetRef, openSheet(existing ? 'Edit word' : 'Add a word', form, () => { closed = true; if (back) back(); }, () => !!wordIn.value.trim()));
   if (!existing) setTimeout(() => wordIn.focus(), 80);
+  if (lookNow) doLookup();
 }
 
 // ===== add a whole list =====
@@ -1171,8 +1202,7 @@ async function autoWord(item) {
   if (lu.lemma && !own) { const l2 = await lookupWord(lu.lemma); if (l2.meanings.length) { word = lu.lemma; lu = l2; } }
   const m = lu.meanings[0];
   if (!m) return { missing: true };
-  const ex = [...new Set([m.ex, ...lu.examples].filter(Boolean))].slice(0, 2);
-  return { w: newWord({ word, pos: m.pos, ipa: lu.ipa, def: m.def, sk: item.sk.length ? item.sk : lu.sk.slice(0, 1), examples: ex, pattern: lu.patterns[0] || '', syns: lu.syns.slice(0, 4) }) };
+  return { w: newWord({ word, pos: m.pos, ipa: lu.ipa, def: m.def, sk: item.sk.length ? item.sk : lu.sk.slice(0, 1), examples: examplesFor(m, lu), pattern: lu.patterns[0] || '', syns: lu.syns.slice(0, 4) }) };
 }
 function openListSheet() {
   let closed = false, running = false;
@@ -1203,6 +1233,38 @@ function openListSheet() {
   } }, 'Look up and add');
   openSheet('Add a list', h('div', null, h('p', { class: 'small muted', style: 'margin-top:0' }, 'One word per line. The most likely meaning, an example and a Slovak translation are filled in for each. You can add your own translation after a dash.'), ta, status, done, h('div', { class: 'savebar' }, go)), () => { closed = true; render(); }, () => running || !!ta.value.trim());
   setTimeout(() => ta.focus(), 80);
+}
+
+// ===== check examples of words added before examples followed their meaning =====
+async function checkExamples(w) {
+  const lu = await lookupWord(w.word, true);
+  if (!lu.net) return 'offline';
+  const key = x => norm(x).slice(0, 40), m = (lu.all || []).find(x => key(x.def) === key(w.def));
+  if (!m) return 'ok';                                                // your own definition: nothing to compare with
+  const own = new Set(m.raw.map(norm)), other = new Set(lu.all.filter(x => x !== m).flatMap(x => x.raw).map(norm));
+  const keep = w.examples.filter(e => own.has(norm(e)) || !other.has(norm(e)));
+  if (keep.length === w.examples.length) return 'ok';
+  examplesFor(m, lu).forEach(e => { if (keep.length < 2 && !keep.some(x => norm(x) === norm(e))) keep.push(e); });
+  w.examples = keep; touch(w); save();
+  return 'fixed';
+}
+function openCheckSheet() {
+  let stop = false, running = false;
+  const status = h('div', { class: 'small muted', style: 'min-height:20px;margin:8px 2px' }), list = h('div', { class: 'card', style: 'padding:4px 12px;display:none' });
+  const go = h('button', { class: 'btn primary grow', type: 'button', onclick: async () => {
+    if (running) { stop = true; return; }
+    running = true; stop = false; go.textContent = 'Stop';
+    const all = WORDS().filter(w => w.examples.length); let fixed = 0, i = 0, offline = false;
+    for (; i < all.length && !stop; i++) {
+      status.replaceChildren(h('span', { class: 'spin' }), ' ' + (i + 1) + ' of ' + all.length + ': ' + all[i].word);
+      const r = await checkExamples(all[i]);
+      if (r === 'offline') { offline = true; break; }
+      if (r === 'fixed') { fixed++; list.style.display = ''; const w = all[i]; list.append(h('div', { class: 'wrow', onclick: () => openWordSheet(w, null, true) }, h('div', { class: 'grow' }, h('div', null, h('span', { class: 'w' }, w.word), h('span', { class: 'pos' }, w.sk.join(', '))), h('div', { class: 'd' }, w.def)), h('span', { class: 'muted' }, '›'))); }
+    }
+    running = false; go.textContent = 'Check again';
+    status.textContent = i + ' checked, ' + fixed + ' corrected.' + (offline ? ' The dictionary stopped answering. Try the rest later.' : '') + (fixed ? ' These words have several meanings, so check that you have the one you want.' : '');
+  } }, 'Check my words');
+  openSheet('Check examples', h('div', null, h('p', { class: 'small muted', style: 'margin-top:0' }, 'Removes dictionary sentences that belong to a different meaning than the one you’re learning. Your own sentences and your progress stay as they are. It takes a few minutes for a long list.'), status, list, h('div', { class: 'savebar' }, go)), () => { stop = true; render(); }, () => running);
 }
 
 // ===== views =====
@@ -1332,6 +1394,8 @@ function viewMore() {
       h('div', { class: 'sw' }, h('span', null, 'Play word after each answer'), auto),
       TTS && h('div', { class: 'sw' }, h('span', null, 'Voice'), voiceSel),
       TTS && h('div', { class: 'sw' }, h('span', null, 'Speech speed'), rate)),
+    h('h2', null, 'Your words'),
+    h('div', { class: 'card' }, h('p', { class: 'small muted', style: 'margin-top:0' }, 'Finds example sentences that don’t match the meaning you’re learning.'), h('button', { class: 'btn', type: 'button', onclick: openCheckSheet }, 'Check examples')),
     h('h2', null, 'Sync across devices'),
     syncCard(),
     h('h2', null, 'Backup'),

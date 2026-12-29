@@ -226,6 +226,11 @@ function plain(s) {
   try { return (new DOMParser().parseFromString(String(s), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim(); }
   catch (e) { return String(s).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); }
 }
+// "to fret a guitar" is a phrase, not a sentence: too little context to guess a missing word from.
+function fullSentence(s) {
+  const n = s.trim().split(/\s+/).length, ended = /[.!?…]["”’']?$/.test(s.trim());
+  return ended ? n >= 4 : n >= 5 && !/^to\s/i.test(s);
+}
 function usableExample(sentence, word, forms) {
   const t = plain(sentence);
   if (t.length < 15 || t.length > 170) return '';
@@ -245,7 +250,7 @@ function scoreMeaning(m, i, modalPos, word) {
   if (d.length > 150) n += 2;
   if (modalPos && m.pos && m.pos !== modalPos) n += 4;
   if (m.both) n -= 1.5;   // both sources list this sense
-  if (m.ex) n -= 1.5;
+  if (m.ex) n -= fullSentence(m.ex) ? 1.5 : 0.3;
   return n;
 }
 
@@ -332,15 +337,23 @@ async function wikipediaExamples(word, forms) {
   return [...new Set(found)].sort((a, b) => a.length - b.length).slice(0, 3);
 }
 
-async function lookupWord(word) {
+// Examples that belong to one meaning. Sentences for other meanings are only ever offered, never filled in.
+function examplesFor(m, lu) {
+  const own = (m.exs || []).slice().sort((a, b) => fullSentence(b) - fullSentence(a));
+  if (own.length) return own.slice(0, 2);
+  return lu.senses === 1 ? lu.examples.slice(0, 2) : [];
+}
+
+// `light` asks the two dictionaries only: enough to check examples, and kind to the free services.
+async function lookupWord(word, light) {
   const w = word.trim().toLowerCase(), enc = encodeURIComponent(w);
   const stem = encodeURIComponent(w.length <= 4 ? w : w.slice(0, Math.max(4, w.length - 2)));
-  const single = !/\s/.test(w);
+  const single = !light && !/\s/.test(w);
   const [dict, wik, wtext, mm, fam, adj, fol, pre] = await Promise.all([
     getJSON('https://api.dictionaryapi.dev/api/v2/entries/en/' + enc),
     getJSON('https://en.wiktionary.org/api/rest_v1/page/definition/' + enc),
-    getJSON('https://en.wiktionary.org/w/api.php?action=parse&format=json&formatversion=2&origin=*&prop=wikitext&page=' + enc, 8000),
-    getJSON('https://api.mymemory.translated.net/get?langpair=en%7Csk&q=' + enc, 8000),
+    light ? null : getJSON('https://en.wiktionary.org/w/api.php?action=parse&format=json&formatversion=2&origin=*&prop=wikitext&page=' + enc, 8000),
+    light ? null : getJSON('https://api.mymemory.translated.net/get?langpair=en%7Csk&q=' + enc, 8000),
     single ? getJSON('https://api.datamuse.com/words?max=25&sp=' + stem + '*') : null,
     single ? getJSON('https://api.datamuse.com/words?max=5&rel_jjb=' + enc) : null,
     single ? getJSON('https://api.datamuse.com/words?max=8&rel_bga=' + enc) : null,
@@ -350,15 +363,15 @@ async function lookupWord(word) {
   if (Array.isArray(fam)) out.forms = fam.map(x => x.word).filter(x => x !== w && !/\s/.test(x) && x.length <= w.length + 7).slice(0, 10);
   const byDef = new Map(), posCount = {}, seenEx = new Set(), rawEx = [];
   let lemma = '';
-  const addMeaning = (src, pos, def, ex) => {
+  const addMeaning = (src, pos, def, exs, raw) => {
     def = plain(def).replace(/^[\s;,—-]+/, '').replace(/[\s:;,]+$/, '');
     if (!def || def.length > 220) return;
     if (!lemma) lemma = formOf(def, w);     // checked before the cap: "run" has more senses than we keep
     pos = (pos || '').toLowerCase();
     if (pos) posCount[pos] = (posCount[pos] || 0) + 1;     // counted before dedupe: agreement across sources matters
     const k = norm(def).slice(0, 40), prev = byDef.get(k);
-    if (prev) { if (prev.src !== src) prev.both = true; if (!prev.ex && ex) prev.ex = ex; return; }
-    const m = { src, pos, def, ex: ex || '' };
+    if (prev) { if (prev.src !== src) prev.both = true; prev.raw.push(...raw); exs.forEach(e => { if (!prev.exs.some(x => norm(x) === norm(e))) prev.exs.push(e); }); prev.ex = prev.exs.find(fullSentence) || prev.exs[0] || ''; return; }
+    const m = { src, pos, def, exs: exs.slice(), raw: raw.slice(), ex: exs.find(fullSentence) || exs[0] || '' };
     byDef.set(k, m);
     if (out.meanings.length < 12) out.meanings.push(m);
   };
@@ -378,7 +391,7 @@ async function lookupWord(word) {
         for (const d of m.definitions || []) {
           (d.synonyms || []).forEach(x => syn.add(x));
           const ex = usableExample(d.example || '', w, out.forms);
-          addMeaning('dict', m.partOfSpeech, d.definition, ex);
+          addMeaning('dict', m.partOfSpeech, d.definition, ex ? [ex] : [], d.example ? [plain(d.example)] : []);
           if (d.example) addEx(d.example);
         }
       }
@@ -389,13 +402,16 @@ async function lookupWord(word) {
     out.found = true;
     for (const sec of wik.en) for (const d of sec.definitions || []) {
       const exs = (d.examples || []).map(x => usableExample(x, w, out.forms)).filter(Boolean);
-      addMeaning('wik', sec.partOfSpeech, d.definition, exs[0] || '');
+      addMeaning('wik', sec.partOfSpeech, d.definition, exs, (d.examples || []).map(plain));
       (d.examples || []).forEach(addEx);
     }
   }
   const modalPos = Object.keys(posCount).sort((a, b) => posCount[b] - posCount[a])[0] || '';
   out.meanings.forEach((m, i) => { m._s = scoreMeaning(m, i, modalPos, w); });
   out.meanings.sort((a, b) => a._s - b._s);
+  out.all = [...byDef.values()];
+  out.senses = out.all.filter(m => !FORM_OF.test(m.def)).length;
+  if (light) return out;
   out.examples = out.examples.sort((a, b) => a.length - b.length).slice(0, 6);
   out.lemma = lemma || baseForm(w, out.forms);
   const colls = [];

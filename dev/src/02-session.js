@@ -82,8 +82,10 @@ function checkText(ans, expected, base, w) {
 }
 
 // ===== vocabulary exercises =====
+// Many words fit most gaps, so a gap question always says which meaning it wants.
+const gapCue = w => h('div', { class: 'cue' }, h('b', null, w.sk.length ? 'Slovak: ' : 'Meaning: '), w.sk.length ? w.sk.join(', ') : clip(maskWord(w.def, w), 110));
 function clozeFor(w, baseOnly) {
-  for (const s of shuffle(w.examples)) {
+  for (const s of shuffle(w.examples.filter(fullSentence))) {
     const c = findInSentence(s, w.word, w.forms);
     if (c && (!baseOnly || norm(c.match) === norm(w.word))) return c;
   }
@@ -100,7 +102,7 @@ function formsFor(w) {
   if (/\s/.test(w.word)) return null;
   const fam = [...new Set([w.word, ...w.forms].map(x => x.toLowerCase()))].filter(x => !/\s/.test(x));
   if (fam.length < 2) return null;
-  for (const s of shuffle(w.examples)) {
+  for (const s of shuffle(w.examples.filter(fullSentence))) {
     const c = findInSentence(s, w.word, w.forms);
     if (c && fam.includes(c.match.toLowerCase())) {
       const opts = shuffle([c.match.toLowerCase(), ...shuffle(fam.filter(x => x !== c.match.toLowerCase())).slice(0, 3)]);
@@ -189,11 +191,11 @@ function makeExercise(item, submit, avoid) {
       return { type, reveal: w.word, node: buildMcq({ kicker: 'Which word fits?', prompt: h('div', { class: 'prompt' }, w.pos ? '(' + w.pos + ') ' : '', maskWord(w.def, w)), options: m.opts, correct: m.correct, onSubmit: submit }) };
     }
     case 'clozeMc': {
-      const c = clozeFor(w, true), m = mcqSet(w.word, others(w, 3).map(x => x.word)), prompt = sentenceNode(c);
+      const c = clozeFor(w, true), m = mcqSet(w.word, others(w, 3).map(x => x.word)), prompt = h('div', null, sentenceNode(c), gapCue(w));
       return { type, reveal: w.word, node: buildMcq({ kicker: 'Fill the gap', prompt, options: m.opts, correct: m.correct, onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = w.word; b.classList.add('filled'); } } }) };
     }
     case 'clozeTyped': {
-      const c = clozeFor(w), prompt = h('div', null, sentenceNode(c), h('div', { class: 'small muted' }, w.pos ? w.pos + ' · ' : '', 'use the right form'));
+      const c = clozeFor(w), prompt = h('div', null, sentenceNode(c), gapCue(w), h('div', { class: 'small muted' }, w.pos ? w.pos + ' · ' : '', 'use the right form'));
       return { type, reveal: c.match, node: buildTyped({ kicker: 'Fill the gap', prompt, preHint: pre(c.match), hint: () => lettersHint(c.match), check: v => checkText(v, c.match, w.word, w), onSubmit: r => { submit(r); const b = $('.blank', prompt); if (b) { b.textContent = c.match; b.classList.add('filled'); } } }) };
     }
     case 'fromSk': {
@@ -339,9 +341,11 @@ function startSession(mode, only) {
     save(); F.progress(T.doneUnits / T.total);
     const cls = !ok ? 'bad' : (r.close || r.hinted) ? 'warn' : 'good';
     const title = !ok ? 'Not quite' : r.close ? 'Almost' : r.hinted ? 'Correct (with a hint)' : 'Correct';
+    const card = h('div', null, wordCard(item.w, { compact: true, note: !ok }));
     put(F.body, 
       h('div', { class: 'fb ' + cls }, h('b', null, title), r.msg && h('div', null, r.msg), !ok && ex.reveal && h('div', null, 'Answer: ', h('b', null, ex.reveal))),
-      wordCard(item.w, { compact: true, note: !ok }),
+      card,
+      !ok ? h('button', { class: 'btn ghost wide', style: 'margin-bottom:10px', type: 'button', onclick: () => openWordSheet(item.w, () => card.replaceChildren(wordCard(item.w, { compact: true, note: true })), true) }, 'Wrong meaning? Change it') : null,
       !ok && item.w.lapses >= 3 && !item.w.note ? trickBox(item.w, true) : null);
     if (ok && ex.type !== 'dictation') autoSay(item.w);
     const btn = h('button', { class: 'btn primary wide', type: 'button', onclick: next }, 'Continue');

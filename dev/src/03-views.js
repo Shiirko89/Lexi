@@ -5,7 +5,7 @@ function toast(msg) {
 }
 function openSheet(title, content, onClose, keepOpen) {
   const wrap = h('div', { class: 'sheet-wrap' });
-  const close = () => { wrap.remove(); document.documentElement.classList.remove('noscroll'); onClose && onClose(); };
+  const close = () => { wrap.remove(); document.documentElement.classList.toggle('noscroll', !!document.querySelector('.full,.sheet-wrap')); onClose && onClose(); };
   wrap.addEventListener('click', e => { if (e.target === wrap && !(keepOpen && keepOpen())) close(); });
   wrap.append(h('div', { class: 'sheet' }, h('div', { class: 'top' }, h('h3', null, title), h('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Close')), content));
   document.body.append(wrap); document.documentElement.classList.add('noscroll');
@@ -58,10 +58,10 @@ function openWordPage(w) {
       w.prio = Date.now(); touch(w); save(); ref.close(); render(); openWordPage(w);
       toast(planSession().fresh.includes(w) ? '“' + w.word + '” is in your next session' : 'First in line tomorrow, or use “Learn more today”');
     } }, 'Learn this next') : null,
-    h('div', { class: 'savebar' }, h('button', { class: 'btn wide', type: 'button', onclick: () => { ref.close(); openWordSheet(w, () => { if (!w.deleted) openWordPage(w); }); } }, 'Edit'))));
+    h('div', { class: 'savebar' }, ['Change meaning', 'Edit'].map((t, i) => h('button', { class: 'btn grow', type: 'button', onclick: () => { ref.close(); openWordSheet(w, () => { if (!w.deleted) openWordPage(w); }, i === 0); } }, t)))));
 }
 
-function openWordSheet(existing, back) {
+function openWordSheet(existing, back, lookNow) {
   const d = existing ? JSON.parse(JSON.stringify(existing)) : newWord({});
   let lu = null, luWord = '', seq = 0, closed = false;
   const sheetRef = {};
@@ -90,10 +90,20 @@ function openWordSheet(existing, back) {
   const colls = chipField('Common phrases / collocations', d.colls, () => (lu ? lu.colls : []), 'e.g. make a decision');
   const syns = chipField('Similar words', d.syns, () => (lu ? lu.syns : []), 'synonyms');
 
+  // Dictionary sentences follow the chosen meaning; sentences you wrote yourself always stay.
+  function fillExamples(m) {
+    const fromBook = new Set(lu.all.flatMap(x => x.raw).concat(lu.examples).map(norm));
+    const mine = d.examples.filter(x => !fromBook.has(norm(x)));
+    d.examples.splice(0, d.examples.length, ...mine, ...examplesFor(m, lu));
+    exChips.redraw();
+    exNote.textContent = d.examples.some(fullSentence) ? (lu.wikiEx && !m.exs.length ? 'Taken from Wikipedia — check it sounds natural, or replace it with your own.' : '')
+      : lu.examples.length ? 'No full sentence for this meaning. The suggestions may use another meaning, so check before adding one, or write your own.'
+      : 'No example found online. Write one yourself — gap-fill exercises need it.';
+  }
   function pick(m) {
     d.def = m.def; d.pos = m.pos || d.pos; defIn.value = d.def; posIn.value = d.pos;
     clearErr();
-    if (m.ex && !d.examples.some(x => norm(x) === norm(m.ex))) { d.examples.push(m.ex); exChips.redraw(); }
+    fillExamples(m);
     drawMeanings();
   }
   function drawMeanings() {
@@ -101,7 +111,7 @@ function openWordSheet(existing, back) {
     if (!lu || !lu.meanings.length) return;
     put(meanings, h('div', { class: 'sugg-title' }, lu.meanings.length > 1 ? 'Dictionary meanings — tap another one to use it instead' : 'Dictionary meaning'),
       lu.meanings.map(m => h('div', { class: 'card pickable' + (norm(m.def) === norm(d.def) ? ' sel' : ''), onclick: () => pick(m) },
-        h('span', { class: 'pill' }, m.pos || '—'), ' ', m.def)));
+        h('span', { class: 'pill' }, m.pos || '—'), ' ', m.def, m.ex ? h('div', { class: 'small muted', style: 'margin-top:4px' }, '“' + m.ex + '”') : null)));
   }
 
   async function doLookup() {
@@ -115,9 +125,8 @@ function openWordSheet(existing, back) {
     else status.textContent = 'Found it. Pick a meaning and tick what you want to keep.';
     if (lu.ipa && !d.ipa) { d.ipa = lu.ipa; ipaIn.value = d.ipa; }
     if (lu.meanings.length && !d.def) pick(lu.meanings[0]);
-    lu.examples.slice(0, 2).forEach(e => { if (!d.examples.some(x => norm(x) === norm(e))) d.examples.push(e); });
-    exNote.textContent = !d.examples.length ? 'No example found online. Write one yourself — gap-fill exercises need it.'
-      : lu.wikiEx ? 'Taken from Wikipedia — check it sounds natural, or replace it with your own.' : '';
+    else if (d.def && !d.examples.length) { const m = lu.meanings.find(x => norm(x.def) === norm(d.def)); if (m) fillExamples(m); }
+    if (!lu.meanings.length) exNote.textContent = d.examples.length ? '' : 'No example found online. Write one yourself — gap-fill exercises need it.';
     if (!d.pattern && lu.patterns.length) { d.pattern = lu.patterns[0]; patIn.value = d.pattern; }
     lemmaNote.replaceChildren();
     if (lu.lemma) put(lemmaNote, h('div', { class: 'fb warn', style: 'margin:6px 0' },
@@ -177,6 +186,7 @@ function openWordSheet(existing, back) {
       saveBtn));
   Object.assign(sheetRef, openSheet(existing ? 'Edit word' : 'Add a word', form, () => { closed = true; if (back) back(); }, () => !!wordIn.value.trim()));
   if (!existing) setTimeout(() => wordIn.focus(), 80);
+  if (lookNow) doLookup();
 }
 
 // ===== add a whole list =====
@@ -198,8 +208,7 @@ async function autoWord(item) {
   if (lu.lemma && !own) { const l2 = await lookupWord(lu.lemma); if (l2.meanings.length) { word = lu.lemma; lu = l2; } }
   const m = lu.meanings[0];
   if (!m) return { missing: true };
-  const ex = [...new Set([m.ex, ...lu.examples].filter(Boolean))].slice(0, 2);
-  return { w: newWord({ word, pos: m.pos, ipa: lu.ipa, def: m.def, sk: item.sk.length ? item.sk : lu.sk.slice(0, 1), examples: ex, pattern: lu.patterns[0] || '', syns: lu.syns.slice(0, 4) }) };
+  return { w: newWord({ word, pos: m.pos, ipa: lu.ipa, def: m.def, sk: item.sk.length ? item.sk : lu.sk.slice(0, 1), examples: examplesFor(m, lu), pattern: lu.patterns[0] || '', syns: lu.syns.slice(0, 4) }) };
 }
 function openListSheet() {
   let closed = false, running = false;
@@ -230,6 +239,38 @@ function openListSheet() {
   } }, 'Look up and add');
   openSheet('Add a list', h('div', null, h('p', { class: 'small muted', style: 'margin-top:0' }, 'One word per line. The most likely meaning, an example and a Slovak translation are filled in for each. You can add your own translation after a dash.'), ta, status, done, h('div', { class: 'savebar' }, go)), () => { closed = true; render(); }, () => running || !!ta.value.trim());
   setTimeout(() => ta.focus(), 80);
+}
+
+// ===== check examples of words added before examples followed their meaning =====
+async function checkExamples(w) {
+  const lu = await lookupWord(w.word, true);
+  if (!lu.net) return 'offline';
+  const key = x => norm(x).slice(0, 40), m = (lu.all || []).find(x => key(x.def) === key(w.def));
+  if (!m) return 'ok';                                                // your own definition: nothing to compare with
+  const own = new Set(m.raw.map(norm)), other = new Set(lu.all.filter(x => x !== m).flatMap(x => x.raw).map(norm));
+  const keep = w.examples.filter(e => own.has(norm(e)) || !other.has(norm(e)));
+  if (keep.length === w.examples.length) return 'ok';
+  examplesFor(m, lu).forEach(e => { if (keep.length < 2 && !keep.some(x => norm(x) === norm(e))) keep.push(e); });
+  w.examples = keep; touch(w); save();
+  return 'fixed';
+}
+function openCheckSheet() {
+  let stop = false, running = false;
+  const status = h('div', { class: 'small muted', style: 'min-height:20px;margin:8px 2px' }), list = h('div', { class: 'card', style: 'padding:4px 12px;display:none' });
+  const go = h('button', { class: 'btn primary grow', type: 'button', onclick: async () => {
+    if (running) { stop = true; return; }
+    running = true; stop = false; go.textContent = 'Stop';
+    const all = WORDS().filter(w => w.examples.length); let fixed = 0, i = 0, offline = false;
+    for (; i < all.length && !stop; i++) {
+      status.replaceChildren(h('span', { class: 'spin' }), ' ' + (i + 1) + ' of ' + all.length + ': ' + all[i].word);
+      const r = await checkExamples(all[i]);
+      if (r === 'offline') { offline = true; break; }
+      if (r === 'fixed') { fixed++; list.style.display = ''; const w = all[i]; list.append(h('div', { class: 'wrow', onclick: () => openWordSheet(w, null, true) }, h('div', { class: 'grow' }, h('div', null, h('span', { class: 'w' }, w.word), h('span', { class: 'pos' }, w.sk.join(', '))), h('div', { class: 'd' }, w.def)), h('span', { class: 'muted' }, '›'))); }
+    }
+    running = false; go.textContent = 'Check again';
+    status.textContent = i + ' checked, ' + fixed + ' corrected.' + (offline ? ' The dictionary stopped answering. Try the rest later.' : '') + (fixed ? ' These words have several meanings, so check that you have the one you want.' : '');
+  } }, 'Check my words');
+  openSheet('Check examples', h('div', null, h('p', { class: 'small muted', style: 'margin-top:0' }, 'Removes dictionary sentences that belong to a different meaning than the one you’re learning. Your own sentences and your progress stay as they are. It takes a few minutes for a long list.'), status, list, h('div', { class: 'savebar' }, go)), () => { stop = true; render(); }, () => running);
 }
 
 // ===== views =====
@@ -359,6 +400,8 @@ function viewMore() {
       h('div', { class: 'sw' }, h('span', null, 'Play word after each answer'), auto),
       TTS && h('div', { class: 'sw' }, h('span', null, 'Voice'), voiceSel),
       TTS && h('div', { class: 'sw' }, h('span', null, 'Speech speed'), rate)),
+    h('h2', null, 'Your words'),
+    h('div', { class: 'card' }, h('p', { class: 'small muted', style: 'margin-top:0' }, 'Finds example sentences that don’t match the meaning you’re learning.'), h('button', { class: 'btn', type: 'button', onclick: openCheckSheet }, 'Check examples')),
     h('h2', null, 'Sync across devices'),
     syncCard(),
     h('h2', null, 'Backup'),

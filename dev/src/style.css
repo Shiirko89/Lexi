@@ -66,7 +66,7 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .tabbar button.on{color:var(--accent)}
 .tabbar svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .fab{position:fixed;right:max(18px,calc(50% - 362px));bottom:calc(env(safe-area-inset-bottom) + 78px);width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--on);font-size:30px;line-height:1;box-shadow:0 6px 18px rgba(67,56,202,.4);z-index:19;cursor:pointer}
-.sheet-wrap{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.sheet-wrap{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:70;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:760px;max-height:94vh;max-height:94dvh;overflow:auto;border-radius:22px 22px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 24px);-webkit-overflow-scrolling:touch}
 .sheet .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;position:sticky;top:-16px;background:var(--bg);padding:8px 0;z-index:2}
 .sheet .top h3{margin:0;font-size:18px}
@@ -143,3 +143,4 @@ label.lbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin
 .wk>b{text-align:right}
 .trk{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.trk i{display:block;height:100%;background:var(--accent);border-radius:4px}
 .okay{color:var(--good);margin-top:2px}
+.cue{font-size:16px;color:var(--muted);margin:-4px 0 14px}.cue b{color:var(--ink)}
